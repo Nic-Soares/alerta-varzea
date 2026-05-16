@@ -1,0 +1,10 @@
+.pio/
+.pioenvs/
+.vscode/
+.build/
+/.cache/
+.DS_Store
+env/
+*.bin
+*.elf
+*.ino.cpp
