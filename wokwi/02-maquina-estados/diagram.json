@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "author": "Nicolas",
+  "editor": "wokwi",
+  "parts": [
+    {
+      "type": "board-esp32-devkit-c-v4",
+      "id": "esp",
+      "top": -6,
+      "left": -2,
+      "attrs": {}
+    },
+    {
+      "type": "wokwi-hc-sr04",
+      "id": "ultrasonic",
+      "top": -151,
+      "left": 213,
+      "attrs": {}
+    },
+    {
+      "type": "wokwi-pushbutton",
+      "id": "floatButton",
+      "top": 129,
+      "left": 224,
+      "attrs": { "label": "BOIA" }
+    }
+  ],
+  "connections": [
+    [ "esp:TX", "$serialMonitor:RX", "", [] ],
+    [ "esp:RX", "$serialMonitor:TX", "", [] ],
+    [ "esp:4", "ultrasonic:TRIG", "green", [] ],
+    [ "esp:5", "ultrasonic:ECHO", "yellow", [] ],
+    [ "esp:3V3", "ultrasonic:VCC", "red", [] ],
+    [ "esp:GND.1", "ultrasonic:GND", "black", [] ],
+    [ "esp:13", "floatButton:1.r", "blue", [] ],
+    [ "esp:GND.2", "floatButton:2.r", "black", [] ]
+  ]
+}

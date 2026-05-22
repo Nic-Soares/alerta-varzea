@@ -52,12 +52,14 @@ flowchart TD
 
     N12["N12 - Leitura ultrassonico
     JSN-SR04T via pulseIn
-    thresholds via Preferences"] --> N13
+    thresholds via Preferences
+    sensor em sleep na maior parte do tempo"] --> N13
 
     N13{"N13 - Nivel da agua?
     StateMachine::update
-    compara dist com T_WARN e T_CRIT"} -->|"normal"| N14
-    N13 -->|"dist menor T_WARN"| N15
+    compara dist com T_WARN e T_CRIT
+    boia tem prioridade de ATENCAO"} -->|"normal"| N14
+    N13 -->|"boia ativa ou dist menor T_WARN"| N15
     N13 -->|"dist menor T_CRIT"| N16
 
     N14["N14 - NORMAL
@@ -69,7 +71,8 @@ flowchart TD
     LED amarelo
     Telegram cooldown 60s*
     ThingSpeak: serie temporal
-    Blynk: push + painel"] --> N17
+    Blynk: push + painel
+    boia pode despertar o sensor"] --> N17
 
     N16["N16 - RISCO
     LED vermelho
@@ -101,3 +104,6 @@ flowchart TD
 Alertas fisicos (LEDs e sirene) sempre ativos independente de conectividade.
 Histerese H aplicada somente nas transicoes de retorno (ver ADR-003).
 Escalada ignora cooldown restante (ver ADR-005).
+A boia tem precedencia para iniciar ATENCAO; se o sensor reportar ATENCAO sem
+boia ativa, tratar como possivel falha tecnica na boia, no acionamento ou na
+configuracao da boia, porque a boia e quem deve iniciar ATENCAO.
