@@ -1,0 +1,20 @@
+# Registro de calibracao — JSN-SR04T
+# Instrucao: preencher uma linha por sessao de calibracao.
+# Os valores dist_T_warn_cm e dist_T_crit_cm devem ser gravados no NVS via sketch de setup:
+#   prefs.putInt("T_WARN", valor);
+#   prefs.putInt("T_CRIT", valor);
+#
+# Colunas:
+#   data_medicao          — data da medicao (YYYY-MM-DD)
+#   responsavel           — nome de quem fez a calibracao
+#   local_instalacao      — descricao do ponto (ex: "calha lateral, parede norte")
+#   altura_sensor_cm      — distancia do sensor JSN-SR04T ate o fundo do reservatorio (cm)
+#   dist_nivel_normal_cm  — distancia medida com nivel de agua considerado normal (cm)
+#   dist_T_warn_cm        — distancia que corresponde ao nivel de atencao -> valor para T_WARN
+#   dist_T_crit_cm        — distancia que corresponde ao nivel de risco -> valor para T_CRIT
+#   dist_minima_sensor_cm — blind spot medido na instalacao (~20-25cm); leituras abaixo sao invalidas
+#   oscilacao_boia_cm     — amplitude de oscilacao da boia em agua parada; referencia para HYST
+#   observacoes           — notas livres
+#
+data_medicao,responsavel,local_instalacao,altura_sensor_cm,dist_nivel_normal_cm,dist_T_warn_cm,dist_T_crit_cm,dist_minima_sensor_cm,oscilacao_boia_cm,observacoes
+[a definir],[a definir],[a definir],[a definir],[a definir],[a definir],[a definir],[a definir],[a definir],[a definir]
