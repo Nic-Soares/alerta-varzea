@@ -1,18 +1,27 @@
 #include <Arduino.h>
 
-// put function declarations here:
-int myFunction(int, int);
+#include "config/Config.h"
+#include "core/Sensors.h"
 
 void setup() {
-  // put your setup code here, to run once:
-  int result = myFunction(2, 3);
+  Serial.begin(SERIAL_BAUD_RATE);
+  initSensors();
+
+  Serial.println("teste-fisico-01: leitura bruta dos sensores");
 }
 
 void loop() {
-  // put your main code here, to run repeatedly:
-}
+  const SensorReading reading = readSensors();
 
-// put function definitions here:
-int myFunction(int x, int y) {
-  return x + y;
+  Serial.print("distancia_cm=");
+  if (!reading.hasDistance) {
+    Serial.print("sem_leitura");
+  } else {
+    Serial.print(reading.distanceCm, 1);
+  }
+
+  Serial.print(" | boia=");
+  Serial.println(reading.floatActive ? "ativa" : "inativa");
+
+  delay(SENSOR_SAMPLE_INTERVAL_MS);
 }

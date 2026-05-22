@@ -18,11 +18,11 @@
       "attrs": {}
     },
     {
-      "type": "wokwi-slide-switch",
-      "id": "floatSwitch",
+      "type": "wokwi-pushbutton",
+      "id": "floatButton",
       "top": 129,
       "left": 224,
-      "attrs": { "value": "1" }
+      "attrs": { "label": "BOIA" }
     }
   ],
   "connections": [
@@ -32,7 +32,7 @@
     [ "esp:5", "ultrasonic:ECHO", "yellow", [] ],
     [ "esp:3V3", "ultrasonic:VCC", "red", [] ],
     [ "esp:GND.1", "ultrasonic:GND", "black", [] ],
-    [ "esp:13", "floatSwitch:1", "blue", [] ],
-    [ "esp:GND.2", "floatSwitch:2", "black", [] ]
+    [ "esp:13", "floatButton:1.r", "blue", [] ],
+    [ "esp:GND.2", "floatButton:2.r", "black", [] ]
   ]
 }

@@ -5,7 +5,7 @@ Objetivo: validar apenas a leitura dos sensores, sem estados, alertas, rede ou a
 ## O que testar
 
 - Distancia ultrassonica bruta do JSN-SR04T, simulada com HC-SR04 no Wokwi.
-- Estado da boia em `INPUT_PULLUP`.
+- Estado da boia em `INPUT_PULLUP`, simulada com pushbutton como contato NA.
 - Consistencia das leituras no Serial Monitor.
 
 ## Pinagem sugerida
