@@ -3,12 +3,11 @@
 #include "config/Config.h"
 #include "core/Sensors.h"
 
-static constexpr uint8_t LED_GREEN_PIN = 16;
-static constexpr uint8_t LED_YELLOW_PIN = 17;
-static constexpr uint8_t LED_RED_PIN = 18;
-static constexpr uint8_t LED_BLUE_PIN = 19;
-static constexpr uint8_t RELAY_PIN = 21;
-static constexpr uint8_t LED_SIREN_PIN = 22;
+static constexpr uint8_t LED_GREEN_PIN = 14;
+static constexpr uint8_t LED_YELLOW_PIN = 12;
+static constexpr uint8_t LED_RED_PIN = 13;
+static constexpr float ATENCAO_CM = 19.0f;
+static constexpr float RISCO_CM = 7.0f;
 
 enum State { NORMAL, ATENCAO, RISCO };
 
@@ -28,10 +27,10 @@ const char* classifyDistance(float distanceCm) {
   if (distanceCm < 0.0f) {
     return "SEM_LEITURA";
   }
-  if (distanceCm < 30.0f) {
+  if (distanceCm < RISCO_CM) {
     return "RISCO";
   }
-  if (distanceCm < 80.0f) {
+  if (distanceCm < ATENCAO_CM) {
     return "ATENCAO";
   }
   return "NORMAL";
@@ -41,38 +40,47 @@ void initActuators() {
   pinMode(LED_GREEN_PIN, OUTPUT);
   pinMode(LED_YELLOW_PIN, OUTPUT);
   pinMode(LED_RED_PIN, OUTPUT);
-  pinMode(LED_BLUE_PIN, OUTPUT);
-  pinMode(RELAY_PIN, OUTPUT);
-  pinMode(LED_SIREN_PIN, OUTPUT);
 
   digitalWrite(LED_GREEN_PIN, LOW);
   digitalWrite(LED_YELLOW_PIN, LOW);
   digitalWrite(LED_RED_PIN, LOW);
-  digitalWrite(LED_BLUE_PIN, LOW);
-  digitalWrite(RELAY_PIN, LOW);
-  digitalWrite(LED_SIREN_PIN, LOW);
+}
+
+void runLedSelfTest() {
+  Serial.println("self-test: acendendo LEDs por 350ms cada");
+
+  digitalWrite(LED_GREEN_PIN, HIGH);
+  delay(350);
+  digitalWrite(LED_GREEN_PIN, LOW);
+
+  digitalWrite(LED_YELLOW_PIN, HIGH);
+  delay(350);
+  digitalWrite(LED_YELLOW_PIN, LOW);
+
+  digitalWrite(LED_RED_PIN, HIGH);
+  delay(350);
+  digitalWrite(LED_RED_PIN, LOW);
 }
 
 void updateActuators(State state) {
   digitalWrite(LED_GREEN_PIN, state == NORMAL ? HIGH : LOW);
   digitalWrite(LED_YELLOW_PIN, state == ATENCAO ? HIGH : LOW);
   digitalWrite(LED_RED_PIN, state == RISCO ? HIGH : LOW);
-  digitalWrite(RELAY_PIN, state == RISCO ? HIGH : LOW);
-  digitalWrite(LED_SIREN_PIN, state == RISCO ? HIGH : LOW);
 }
 
 void setup() {
   Serial.begin(SERIAL_BAUD_RATE);
   initSensors();
   initActuators();
+  runLedSelfTest();
 
-  Serial.println("fisico-03: maquina de estados (NORMAL, ATENCAO, RISCO)");
-  Serial.println("colunas: estado_maquina=decisao do sistema | faixa_sensor=leitura bruta | boia=gatilho primario");
+  Serial.println("fisico-02: maquina de estados (NORMAL, ATENCAO, RISCO)");
+  Serial.println("pinos: trig=22 echo=23 boia=input=33 leds=14/12/13");
+  Serial.println("colunas: estado_maquina=decisao do sistema | faixa_sensor=leitura bruta | boia=entrada de alerta");
 }
 
 void loop() {
   static State current = NORMAL;
-  static unsigned long blueToggleMs = 0;
 
   const SensorReading reading = readSensors();
   const float distanceCm = reading.distanceCm;
@@ -81,11 +89,11 @@ void loop() {
 
   State next = current;
 
-  if (floatActive) {
-    next = (reading.hasDistance && distanceCm < 30.0f) ? RISCO : ATENCAO;
-  } else if (reading.hasDistance && distanceCm < 30.0f) {
+  if (reading.hasDistance && distanceCm < RISCO_CM) {
     next = RISCO;
-  } else if (reading.hasDistance && distanceCm < 80.0f) {
+  } else if (floatActive) {
+    next = ATENCAO;
+  } else if (reading.hasDistance && distanceCm < ATENCAO_CM) {
     next = ATENCAO;
   } else {
     next = NORMAL;
@@ -99,16 +107,11 @@ void loop() {
     current = next;
   }
 
-  if (!floatActive && reading.hasDistance && distanceCm >= 30.0f && distanceCm < 80.0f) {
+  if (!floatActive && reading.hasDistance && distanceCm >= RISCO_CM && distanceCm < ATENCAO_CM) {
     Serial.println("Anomalia: sensor indica ATENCAO sem boia ativa; boia pode ter falhado.");
   }
 
   updateActuators(current);
-
-  if (millis() - blueToggleMs >= 250UL) {
-    digitalWrite(LED_BLUE_PIN, !digitalRead(LED_BLUE_PIN));
-    blueToggleMs = millis();
-  }
 
   Serial.print("estado_maquina=");
   Serial.print(stateName(current));
@@ -122,16 +125,13 @@ void loop() {
   Serial.print(distanceClass);
   Serial.print(" | boia=");
   Serial.print(floatActive ? "ativa" : "inativa");
-  Serial.print(" | saidas(G/Y/R/B/S)=");
+  Serial.print(" | saidas(G/Y/R/S)=");
   Serial.print(digitalRead(LED_GREEN_PIN));
   Serial.print('/');
   Serial.print(digitalRead(LED_YELLOW_PIN));
   Serial.print('/');
   Serial.print(digitalRead(LED_RED_PIN));
-  Serial.print('/');
-  Serial.print(digitalRead(LED_BLUE_PIN));
-  Serial.print('/');
-  Serial.println(digitalRead(LED_SIREN_PIN));
+  Serial.println();
 
   delay(SENSOR_SAMPLE_INTERVAL_MS);
 }
