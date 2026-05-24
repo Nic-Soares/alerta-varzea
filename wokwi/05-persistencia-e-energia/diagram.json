@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "author": "Nicolas",
+  "editor": "wokwi",
+  "parts": [
+    { "type": "board-esp32-devkit-c-v4", "id": "esp", "top": -6, "left": -2, "attrs": {} },
+    { "type": "wokwi-hc-sr04", "id": "ultrasonic", "top": -151, "left": 213, "attrs": {} },
+    { "type": "wokwi-pushbutton", "id": "floatButton", "top": 129, "left": 224, "attrs": { "label": "BOIA" } },
+    { "type": "wokwi-led", "id": "ledGreen", "top": 40, "left": -40, "attrs": { "color": "green" } },
+    { "type": "wokwi-led", "id": "ledYellow", "top": 40, "left": 0, "attrs": { "color": "yellow" } },
+    { "type": "wokwi-led", "id": "ledRed", "top": 40, "left": 40, "attrs": { "color": "red" } },
+    { "type": "wokwi-led", "id": "ledBlue", "top": 40, "left": 80, "attrs": { "color": "blue" } }
+  ],
+  "connections": [
+    [ "esp:TX", "$serialMonitor:RX", "", [] ],
+    [ "esp:RX", "$serialMonitor:TX", "", [] ],
+    [ "esp:4", "ultrasonic:TRIG", "green", [] ],
+    [ "esp:5", "ultrasonic:ECHO", "yellow", [] ],
+    [ "esp:3V3", "ultrasonic:VCC", "red", [] ],
+    [ "esp:GND.1", "ultrasonic:GND", "black", [] ],
+    [ "esp:13", "floatButton:1.r", "blue", [] ],
+    [ "esp:GND.2", "floatButton:2.r", "black", [] ],
+    [ "esp:16", "ledGreen:A", "green", [] ],
+    [ "esp:GND.3", "ledGreen:C", "black", [] ],
+    [ "esp:17", "ledYellow:A", "yellow", [] ],
+    [ "esp:GND.4", "ledYellow:C", "black", [] ],
+    [ "esp:18", "ledRed:A", "red", [] ],
+    [ "esp:GND.5", "ledRed:C", "black", [] ],
+    [ "esp:19", "ledBlue:A", "blue", [] ],
+    [ "esp:GND.6", "ledBlue:C", "black", [] ]
+  ]
+}
