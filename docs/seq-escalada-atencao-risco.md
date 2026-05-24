@@ -37,9 +37,9 @@ sequenceDiagram
 
     ESP->>ACT: LED amarelo ON
     ESP->>CD: lastAlert = millis()
-    ESP->>TG: POST sendMessage "ATENCAO: nivel subindo (47cm)"
+    ESP->>TG: POST sendMessage "⚠️ WARNING: Water level at 47cm and rising (2.1 cm/min). Risk threshold in ~8 min if rate holds."
     TG-->>ESP: HTTP 200
-    ESP->>BL: GET /update?token=...&v1=ATENCAO
+    ESP->>BL: GET /update?token=...&v1=WARNING
     BL-->>ESP: HTTP 200
     ESP->>TS: GET /update?api_key=...&field1=47&field2=1
     TS-->>ESP: HTTP 200
@@ -58,9 +58,9 @@ sequenceDiagram
 
     Note over ESP: escalada — ignora cooldown restante
     ESP->>ACT: LED vermelho ON + rele sirene ON
-    ESP->>TG: POST sendMessage "RISCO: nivel critico (27cm)"
+    ESP->>TG: POST sendMessage "🚨 CRITICAL: Water level reached 27cm (3.4 cm/min). Danger zone active. Siren on. Consider evacuation."
     TG-->>ESP: HTTP 200
-    ESP->>BL: GET /update?token=...&v1=RISCO
+    ESP->>BL: GET /update?token=...&v1=CRITICAL
     BL-->>ESP: HTTP 200
     ESP->>TS: GET /update?api_key=...&field1=27&field2=2
     TS-->>ESP: HTTP 200
@@ -70,7 +70,7 @@ sequenceDiagram
         ESP->>SENS: pulseIn
         SENS-->>ESP: dist = 25cm
         alt cooldown expirado (> 60s)
-            ESP->>TG: POST "RISCO persistente: 25cm"
+            ESP->>TG: POST "🚨 CRITICAL RISING: Level at 25cm, still rising (2.8 cm/min). Evacuate the area immediately."
             TG-->>ESP: HTTP 200
             ESP->>CD: lastAlert = millis()
         else cooldown ativo
@@ -84,7 +84,7 @@ sequenceDiagram
     SM-->>ESP: ATENCAO (histerese satisfeita)
 
     ESP->>ACT: rele sirene OFF, LED vermelho OFF, LED amarelo ON
-    ESP->>TG: POST "Nivel baixando — retornou a ATENCAO"
+    ESP->>TG: POST "✅ Level back to warning zone (34cm). Siren off. Still above normal — monitoring continues."
     TG-->>ESP: HTTP 200
 ```
 

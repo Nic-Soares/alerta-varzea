@@ -53,12 +53,12 @@ sequenceDiagram
     loop enquanto AlertQueue nao estiver vazia
         ESP->>Q: q.pop(pa)
         Q-->>ESP: {ATENCAO, 46cm, T+0s}
-        ESP->>TG: POST sendMessage "ATENCAO (T+0s): 46cm"
+        ESP->>TG: POST sendMessage "⚠️ WARNING [T+0s]: Water level at 46cm and rising."
         TG-->>ESP: HTTP 200
         ESP->>ESP: delay(1000) — intervalo entre msgs
         ESP->>Q: q.pop(pa)
         Q-->>ESP: {RISCO, 28cm, T+120s}
-        ESP->>TG: POST sendMessage "RISCO (T+120s): 28cm"
+        ESP->>TG: POST sendMessage "🚨 CRITICAL [T+120s]: Water level reached 28cm. Siren on."
         TG-->>ESP: HTTP 200
     end
 

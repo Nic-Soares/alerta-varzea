@@ -286,7 +286,20 @@ Leituras invalidas isoladas (ruido pontual) sao silenciosamente descartadas.
 Somente `SENSOR_FALHA_MAX` falhas **consecutivas** disparam o alerta de falha.
 O contador zera imediatamente quando uma leitura valida retornar.
 
-**Valores configurados via `Preferences`:**
+**Janela deslizante para calculo de taxa:**
+
+Alem da filtragem de ruido, cada leitura valida e inserida em uma janela circular
+de `JANELA_LEITURAS` (12) entradas com timestamp. Essa janela alimenta o calculo
+de taxa e projecao usado pelas mensagens Telegram (ver `spec-canais-comunicacao.md`).
+
+```cpp
+janela[jIdx] = { dist, millis() };
+jIdx = (jIdx + 1) % JANELA_LEITURAS;
+if (jCount < JANELA_LEITURAS) jCount++;
+```
+
+A janela so e populada com leituras validas — leituras descartadas pelo filtro
+de ruido nao entram na janela e nao avancam o indice.
 
 | Chave | Descricao | Padrao |
 |-------|-----------|:------:|
@@ -337,15 +350,25 @@ Acoes:
 
 Nivel ultrapassou T_WARN. Requer monitoramento reforcado.
 
-Acoes:
+Acoes na entrada do estado:
 - LED amarelo ON; LEDs verde e vermelho OFF; rele OFF.
-- `TelegramClient::sendAlert(ATENCAO, dist, millis())` com cooldown de `ALERT_CD`s
-  entre mensagens. Cooldown e verificado via `millis()` — sem bloqueio do loop.
-- `BlynkClient::updateEstado(ATENCAO)` e notificacao push.
-- `ThingSpeakClient::send(dist, ATENCAO)` a cada 15s.
+- Calcula taxa via janela deslizante.
+- Envia alerta Telegram de entrada (ignora cooldown).
+- `BlynkClient::updateEstado("WARNING")` com notificacao push.
+- `ThingSpeakClient::send(dist, 1)` imediato.
+- Zera `estabilizacaoReportada` e `recedingReportado`.
+
+Acoes continuadas em ATENCAO:
+- `BlynkClient` atualiza V0/V2/V3/V4/V5 a cada leitura valida.
+- `ThingSpeakClient::send` a cada 15s (rate limit).
+- Verifica estabilizacao: se `verificarEstabilizacao(taxa)` e `!estabilizacaoReportada`
+  → envia mensagem de estabilizacao e seta `estabilizacaoReportada = true`.
+- Verifica mudanca de sinal da taxa: se taxa ficou negativa e `!recedingReportado`
+  → envia mensagem de receding e seta `recedingReportado = true`.
+- Cooldown `ALERT_CD`: envia atualizacao periodica com nivel e taxa atual.
 - Se WiFi indisponivel: `alertQueue.push(ATENCAO, dist, millis())`.
 
-Escalada para RISCO e imediata se `dist < T_CRIT` no proximo ciclo — ignora cooldown.
+Escalada para RISCO e imediata se `dist < T_CRIT` — ignora cooldown.
 
 ---
 
@@ -353,17 +376,29 @@ Escalada para RISCO e imediata se `dist < T_CRIT` no proximo ciclo — ignora co
 
 Nivel ultrapassou T_CRIT. Situacao critica.
 
-Acoes:
+Acoes na entrada do estado:
 - LED vermelho ON; LEDs verde e amarelo OFF.
 - Rele ON — sirene ativa.
-- `telegram.resetCooldown()` seguido de `sendAlert(RISCO, dist, millis())` imediato,
-  independente do cooldown anterior (override de escalada — ver ADR-005).
-- `BlynkClient::updateEstado(RISCO)` com notificacao push de alta prioridade.
-- `ThingSpeakClient::send(dist, RISCO)` a cada 15s.
-- Enquanto em RISCO, repete alerta Telegram a cada ciclo de cooldown expirado.
+- Calcula taxa via janela deslizante.
+- Envia alerta Telegram de entrada CRITICAL imediatamente (override de cooldown).
+- `BlynkClient::updateEstado("CRITICAL")` com notificacao push de alta prioridade.
+- `ThingSpeakClient::send(dist, 2)` imediato.
+- Zera `estabilizacaoReportada` e `recedingReportado`.
+- `lastAlert = millis()`.
+
+Acoes continuadas em RISCO:
+- `BlynkClient` atualiza V0/V2/V3/V4/V5 a cada leitura valida.
+- `ThingSpeakClient::send` a cada 15s.
+- Verifica estabilizacao: se `verificarEstabilizacao(taxa)` e `!estabilizacaoReportada`
+  → envia mensagem STABILIZED IN CRITICAL e seta `estabilizacaoReportada = true`.
+- Verifica mudanca de sinal: se taxa negativa e `!recedingReportado`
+  → envia mensagem RECEDING e seta `recedingReportado = true`.
+- Cooldown expirado com taxa positiva → envia mensagem CRITICAL RISING com nivel e taxa.
+- Cooldown expirado com taxa negativa ou zero → envia atualizacao com nivel e taxa.
 - Se WiFi indisponivel: fila + sirene e LED funcionam normalmente.
 
-Sirene so desliga quando histerese de T_CRIT satisfeita: `dist > T_CRIT + HYST`.
+Sirene so desliga quando histerese satisfeita: `dist > T_CRIT + HYST`.
+Mensagens Telegram de retorno sao disparadas na transicao de saida, nao aqui.
 
 ---
 

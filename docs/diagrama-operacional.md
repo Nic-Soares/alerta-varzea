@@ -42,7 +42,8 @@ flowchart TD
     log Serial"] --> N03
 
     N09{"N09 - WiFi OK?
-    WiFi.begin + 3x retry"} -->|"sim"| N10
+    WiFi.begin uma vez
+    WiFi.reconnect 2x retry"} -->|"sim"| N10
     N09 -->|"nao"| N11
 
     N10["N10 - MONITORANDO com WiFi
