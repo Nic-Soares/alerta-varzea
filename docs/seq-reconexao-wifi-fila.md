@@ -46,7 +46,7 @@ sequenceDiagram
     WIFI-->>ESP: WL_CONNECTED
     ESP->>ESP: wifiOK = true
     ESP->>LED: digitalWrite HIGH (fixo)
-    ESP->>BL: updateStatusSistema(true)
+    ESP->>BL: GET /update?token=...&v1=NORMAL (retoma painel)
 
     Note over ESP: drena fila de alertas
 

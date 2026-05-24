@@ -27,7 +27,7 @@ painel operacional (Blynk) e historico (ThingSpeak).
 ```
 flood-monitor/
 ├── platformio.ini
-
+├── sdkconfig.esp32doit-devkit-v1
 ├── src/
 │   ├── main.cpp
 │   ├── config/Config.h
@@ -80,8 +80,8 @@ flood-monitor/
 
 | Chave | Descricao | Padrao | Unidade | Como calibrar |
 |-------|-----------|:------:|---------|---------------|
-| `T_WARN` | Distancia que ativa ATENCAO | `[a definir]` | cm | Linha T_warn do CSV de calibracao |
-| `T_CRIT` | Distancia que ativa RISCO | `[a definir]` | cm | Linha T_crit do CSV de calibracao |
+| `T_WARN` | Distancia que ativa ATENCAO | `19` | cm | Linha dist_T_WARN_cm do CSV de calibracao |
+| `T_CRIT` | Distancia que ativa RISCO | `7` | cm | Linha dist_T_CRIT_cm do CSV de calibracao |
 | `HYST` | Histerese nas transicoes de retorno | `3` | cm | Aumentar se houver oscilacao na fronteira |
 | `DEBOUNCE_MS` | Debounce do sensor boia | `200` | ms | Aumentar para 500ms se houver falsas leituras |
 | `HC_INTERVAL` | Intervalo do health check periodico | `300` | s | Reduzir para 60s em ambiente de alto risco |
@@ -135,8 +135,8 @@ entre gravacoes de firmware (a menos que o NVS seja explicitamente apagado).
 | ADR | Architecture Decision Record | Documento que registra contexto, decisao e consequencias de uma escolha arquitetural |
 | JSN-SR04T | — | Sensor ultrass^onico impermeavel (IP67); protocolo identico ao HC-SR04 (trigger/echo); blind spot de ~20-25 cm |
 | HC-SR04 | — | Sensor ultrass^onico usado na simulacao Wokwi como substituto do JSN-SR04T |
-| T_warn | Threshold Warning | Distancia (cm) abaixo da qual o sistema entra em ATENCAO |
-| T_crit | Threshold Critical | Distancia (cm) abaixo da qual o sistema entra em RISCO |
+| `T_WARN` | Threshold Warning | Distancia (cm) abaixo da qual o sistema entra em ATENCAO |
+| `T_CRIT` | Threshold Critical | Distancia (cm) abaixo da qual o sistema entra em RISCO |
 | H / Histerese | — | Margem adicionada ao threshold de retorno para evitar oscilacao entre estados (ver ADR-003) |
 | Preferences | — | Biblioteca Arduino que encapsula o NVS do ESP32 com API chave-valor |
 | CallMeBot | — | API nao oficial de WhatsApp descartada em favor do Telegram (ver ADR-005) |

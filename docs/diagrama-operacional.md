@@ -29,8 +29,13 @@ flowchart TD
     digitalRead confirma"] --> N09
 
     N07["N07 - Health Check
-    WDT reset, WiFi status, sensores"] -->|"OK"| N03
-    N07 -->|"falha"| N08
+    WDT reset, WiFi status, sensores
+    mede dist com ultrassonico
+    cruza dist com estado da boia"] -->|"dist > T_WARN"| N03
+    N07 -->|"falha hardware"| N08
+    N07 -->|"dist < T_WARN e boia inativa"| N08
+    N07 -->|"dist < T_WARN e boia ativa
+    IRQ nao detectado"| N09
 
     N08["N08 - Falha de sistema
     LED azul pisca rapido
@@ -51,16 +56,17 @@ flowchart TD
     AlertQueue em RAM"] --> N12
 
     N12["N12 - Leitura ultrassonico
-    JSN-SR04T via pulseIn
-    thresholds via Preferences
-    sensor em sleep na maior parte do tempo"] --> N13
+    5 medicoes por ciclo
+    mediana das validas
+    contador de falhas consecutivas"] -->|"leitura valida"| N13
+    N12 -->|"SENSOR_FALHA_MAX ciclos invalidos
+    boia ainda ativa"| N08
 
     N13{"N13 - Nivel da agua?
-    StateMachine::update
-    compara dist com T_WARN e T_CRIT
-    boia tem prioridade de ATENCAO"} -->|"normal"| N14
-    N13 -->|"boia ativa ou dist menor T_WARN"| N15
-    N13 -->|"dist menor T_CRIT"| N16
+    StateMachine::update(dist)
+    compara dist com T_WARN e T_CRIT"} -->|"dist > T_WARN"| N14
+    N13 -->|"dist < T_WARN"| N15
+    N13 -->|"dist < T_CRIT"| N16
 
     N14["N14 - NORMAL
     LED verde
@@ -71,8 +77,7 @@ flowchart TD
     LED amarelo
     Telegram cooldown 60s*
     ThingSpeak: serie temporal
-    Blynk: push + painel
-    boia pode despertar o sensor"] --> N17
+    Blynk: push + painel"] --> N17
 
     N16["N16 - RISCO
     LED vermelho
@@ -104,6 +109,6 @@ flowchart TD
 Alertas fisicos (LEDs e sirene) sempre ativos independente de conectividade.
 Histerese H aplicada somente nas transicoes de retorno (ver ADR-003).
 Escalada ignora cooldown restante (ver ADR-005).
-A boia tem precedencia para iniciar ATENCAO; se o sensor reportar ATENCAO sem
-boia ativa, tratar como possivel falha tecnica na boia, no acionamento ou na
-configuracao da boia, porque a boia e quem deve iniciar ATENCAO.
+A boia e o unico gatilho para entrar em modo de monitoramento ativo via IRQ.
+Se o health check periodico (N07) detectar dist < T_WARN com boia inativa,
+tratar como falha tecnica da boia — agua subiu mas o IRQ nao foi disparado.

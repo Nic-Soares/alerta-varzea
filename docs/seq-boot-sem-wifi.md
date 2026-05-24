@@ -37,16 +37,16 @@ sequenceDiagram
     ESP->>LED: digitalWrite(GPIO_LED_AZUL, HIGH)
     Note over LED: LED azul ON durante boot
 
-    ESP->>WIFI: WiFi.begin(SSID, PASS) — tentativa 1/3
+    ESP->>WIFI: WiFi.begin(SSID, PASS)
     Note over WIFI: aguarda 5s
     WIFI-->>ESP: WL_DISCONNECTED
     ESP->>LOG: Serial.println("WiFi tentativa 1/3 falhou")
 
-    ESP->>WIFI: WiFi.begin(SSID, PASS) — tentativa 2/3
+    ESP->>WIFI: WiFi.reconnect() — tentativa 2/3
     Note over WIFI: aguarda 5s
     WIFI-->>ESP: WL_DISCONNECTED
 
-    ESP->>WIFI: WiFi.begin(SSID, PASS) — tentativa 3/3
+    ESP->>WIFI: WiFi.reconnect() — tentativa 3/3
     Note over WIFI: aguarda 5s
     WIFI-->>ESP: WL_DISCONNECTED
 

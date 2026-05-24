@@ -57,12 +57,13 @@ sequenceDiagram
     SM-->>ESP: RISCO (27 < T_CRIT=30)
 
     Note over ESP: escalada — ignora cooldown restante
-    ESP->>CD: lastAlert = 0 (resetCooldown)
     ESP->>ACT: LED vermelho ON + rele sirene ON
     ESP->>TG: POST sendMessage "RISCO: nivel critico (27cm)"
     TG-->>ESP: HTTP 200
     ESP->>BL: GET /update?token=...&v1=RISCO
     BL-->>ESP: HTTP 200
+    ESP->>TS: GET /update?api_key=...&field1=27&field2=2
+    TS-->>ESP: HTTP 200
     ESP->>CD: lastAlert = millis()
 
     loop leitura continua em RISCO
@@ -98,4 +99,4 @@ sequenceDiagram
 - O `ThingSpeak.send()` usa seu proprio rate limit interno (15s) independente do
   cooldown de alertas Telegram.
 - A sirene so desliga quando a histerese de T_CRIT for satisfeita — nao basta o nivel
-  subir de 27 para 31cm; precisa atingir 34cm (T_CRIT + HYST + 1).
+  subir de 27 para 31cm; precisa superar 33cm (T_CRIT + HYST), por exemplo 34cm.
