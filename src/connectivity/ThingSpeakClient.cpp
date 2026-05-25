@@ -27,7 +27,9 @@ bool ThingSpeakClient::send(float dist_cm, SystemState state) {
 
     WiFiClientSecure client;
     client.setInsecure();
+    client.setTimeout(4);
     HTTPClient http;
+    http.setTimeout(4000);
     if (!http.begin(client, url)) return false;
     int code = http.GET();
     http.end();

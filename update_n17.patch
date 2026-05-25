@@ -1,0 +1,26 @@
+--- src/main.cpp
++++ src/main.cpp
+@@ -699,5 +699,19 @@
+ 
+     // N17 — verificar boia ao fim de cada ciclo
+-    if (!Sensors::boiaAtiva()) {
+-        Serial.println("boia desativada — encerrando monitoramento");
+-        float lastDist = Sensors::medirDistanciaFiltrada(1, 1);
+-        encerrarMonitoramento(lastDist < 0.0f ? 0.0f : lastDist);
+-        // never returns
+-    }
++    bool shouldExit = false;
++    if (boiaOkFlg) {
++        // Operacao normal ou Caminho D: boia comanda a saida (ou caso a agua baixe, a boia desativa)
++        if (!Sensors::boiaAtiva()) shouldExit = true;
++    } else {
++        // Caminho C: Falha de boia. Saida comandada pelo sensor voltando ao NORMAL
++        if (sm.getState() == NORMAL) shouldExit = true;
++    }
++
++    if (shouldExit) {
++        Serial.println("condicao de saida atingida — encerrando monitoramento");
++        float lastDist = Sensors::medirDistanciaFiltrada(1, 1);
++        encerrarMonitoramento(lastDist < 0.0f ? 0.0f : lastDist);
++        // never returns
++    }

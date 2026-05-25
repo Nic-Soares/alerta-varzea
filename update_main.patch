@@ -1,0 +1,15 @@
+--- src/main.cpp
++++ src/main.cpp
+@@ -351,19 +351,10 @@
+ 
+     if (hr == HEALTH_MONITORAR) {
+         Serial.println("health: boia ativa — iniciando monitoramento");
+         return;  // cai no fluxo de monitoramento em setup()
+     }
+ 
+-    if (hr == HEALTH_BOIA_FALHA) {
+-        boiaOkFlg = false;
+-        sendOrQueue(msgFalhaBoia(dist < 0 ? 0.0f : dist));
+-        esp_task_wdt_reset();
+-        blynk.updateAll(STANDBY, dist, 0, 0, wifiOk, false, true);
+-    } else if (hr == HEALTH_SENSOR_FALHA) {

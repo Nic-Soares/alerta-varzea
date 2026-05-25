@@ -18,12 +18,26 @@ void init() {
     digitalWrite(GPIO_LED_VRM, LOW);
     digitalWrite(GPIO_LED_AZL, LOW);
     s_azulOn = false;
+    Serial.println("Actuators: init - VRD=LOW, AML=LOW, VRM=LOW, AZL=LOW");
 }
 
 void setEstado(SystemState state) {
-    digitalWrite(GPIO_LED_VRD, state == NORMAL  ? HIGH : LOW);
-    digitalWrite(GPIO_LED_AML, state == ATENCAO ? HIGH : LOW);
-    digitalWrite(GPIO_LED_VRM, state == RISCO   ? HIGH : LOW);  // aciona LED + rele juntos
+    bool vrd = (state == NORMAL);
+    bool aml = (state == ATENCAO);
+    bool vrm = (state == RISCO);
+    digitalWrite(GPIO_LED_VRD, vrd ? HIGH : LOW);
+    digitalWrite(GPIO_LED_AML, aml ? HIGH : LOW);
+    digitalWrite(GPIO_LED_VRM, vrm ? HIGH : LOW);  // aciona LED + rele juntos
+    Serial.print("Actuators: setEstado -> ");
+    switch(state) {
+        case NORMAL:  Serial.print("NORMAL"); break;
+        case ATENCAO: Serial.print("ATENCAO"); break;
+        case RISCO:   Serial.print("RISCO"); break;
+        default:      Serial.print("STANDBY"); break;
+    }
+    Serial.print(" | VRD="); Serial.print(vrd ? "HIGH" : "LOW");
+    Serial.print(" AML="); Serial.print(aml ? "HIGH" : "LOW");
+    Serial.print(" VRM="); Serial.println(vrm ? "HIGH" : "LOW");
 }
 
 void setAzulFixo(bool on) {

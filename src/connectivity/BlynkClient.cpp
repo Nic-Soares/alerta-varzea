@@ -55,7 +55,9 @@ bool BlynkClient::updateAll(SystemState state, float dist_cm, float taxa, float 
 
     WiFiClientSecure client;
     client.setInsecure();
+    client.setTimeout(4);
     HTTPClient http;
+    http.setTimeout(4000);
     if (!http.begin(client, url)) return false;
     int code = http.GET();
     http.end();
@@ -74,7 +76,9 @@ bool BlynkClient::updateEstado(SystemState state) {
 
     WiFiClientSecure client;
     client.setInsecure();
+    client.setTimeout(4);
     HTTPClient http;
+    http.setTimeout(4000);
     if (!http.begin(client, url)) return false;
     int code = http.GET();
     http.end();

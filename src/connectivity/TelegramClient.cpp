@@ -22,8 +22,10 @@ bool TelegramClient::sendMessage(const String& text) {
 
     WiFiClientSecure client;
     client.setInsecure();
+    client.setTimeout(4); // 4 seconds timeout for socket
 
     HTTPClient http;
+    http.setTimeout(4000); // 4000 milliseconds timeout for HTTP
     String url = String("https://api.telegram.org/bot") + _token + "/sendMessage";
     if (!http.begin(client, url)) return false;
 
