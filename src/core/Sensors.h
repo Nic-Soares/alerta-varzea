@@ -1,14 +1,10 @@
 #pragma once
+#include "config/Config.h"
 
-#include <Arduino.h>
-
-struct SensorReading {
-	float distanceCm;
-	bool hasDistance;
-	bool floatActive;
-};
-
-void initSensors();
-float readDistanceCm();
-bool readFloatActive();
-SensorReading readSensors();
+namespace Sensors {
+    void  init();
+    float medirDistanciaFiltrada(uint8_t n, uint8_t minValidas);
+    bool  boiaAtiva();
+    int   getFalhasConsecutivas();
+    void  resetFalhas();
+}

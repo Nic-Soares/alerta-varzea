@@ -1,10 +1,64 @@
 #pragma once
-
 #include <Arduino.h>
 
-static constexpr uint32_t SERIAL_BAUD_RATE = 115200;
-static constexpr uint8_t TRIG_PIN = 22;
-static constexpr uint8_t ECHO_PIN = 23;
-static constexpr uint8_t FLOAT_PIN = 33;
-static constexpr uint32_t ECHO_TIMEOUT_US = 30000UL;
-static constexpr uint32_t SENSOR_SAMPLE_INTERVAL_MS = 1000UL;
+// --- Pinout oficial (docs/README.md) ---
+static constexpr uint8_t GPIO_TRIG    = 22;
+static constexpr uint8_t GPIO_ECHO    = 23;
+static constexpr uint8_t GPIO_BOIA    = 25;
+static constexpr uint8_t GPIO_LED_VRD = 14;
+static constexpr uint8_t GPIO_LED_AML = 12;  // strapping pin — LOW obrigatorio no boot
+static constexpr uint8_t GPIO_LED_VRM = 13;  // LED vermelho + rele compartilham pino
+static constexpr uint8_t GPIO_LED_AZL = 26;
+
+// --- Sistema ---
+static constexpr uint32_t SERIAL_BAUD     = 115200;
+static constexpr char     PREFS_NS[]      = "flood-cfg";
+static constexpr uint8_t  PREFS_SCHEMA    = 3;
+static constexpr size_t   ALERT_QUEUE_MAX = 20;
+
+// --- Sensor ultrass onico ---
+static constexpr uint32_t ECHO_TIMEOUT_US   = 30000UL;
+static constexpr uint32_t PULSE_GAP_US      = 60000UL;   // 60ms entre pulsos — evita eco cruzado
+static constexpr float    BLIND_SPOT_CM     = 2.0f;
+static constexpr uint32_t CYCLE_INTERVAL_MS = 500UL;
+
+// --- Janela deslizante para taxa (spec-canais-comunicacao.md) ---
+static constexpr uint8_t JANELA_LEITURAS  = 12;
+static constexpr float   TAXA_ESTAVEL     = 0.5f;   // cm/min — abaixo disso = estavel
+static constexpr uint8_t LEITURAS_ESTAVEL = 5;      // ciclos consecutivos estaveis
+
+// --- Defaults NVS ---
+static constexpr float    DEFAULT_T_WARN           = 19.0f;
+static constexpr float    DEFAULT_T_CRIT           = 7.0f;
+static constexpr float    DEFAULT_HYST             = 3.0f;
+static constexpr uint32_t DEFAULT_DEBOUNCE_MS      = 200;
+static constexpr uint32_t DEFAULT_HC_INTERVAL_S    = 300;
+static constexpr uint32_t DEFAULT_ALERT_CD_S       = 60;
+static constexpr uint8_t  DEFAULT_SENSOR_FALHA_MAX = 3;
+static constexpr uint8_t  DEFAULT_LEITURAS_CICLO   = 5;
+static constexpr uint8_t  DEFAULT_LEITURAS_MIN     = 3;
+static constexpr uint32_t DEFAULT_SLEEP_INTERVAL_S = 30;
+
+enum SystemState { STANDBY, NORMAL, ATENCAO, RISCO };
+
+struct PersistedConfig {
+    float    tWarn            = DEFAULT_T_WARN;
+    float    tCrit            = DEFAULT_T_CRIT;
+    float    hyst             = DEFAULT_HYST;
+    uint32_t debounceMs       = DEFAULT_DEBOUNCE_MS;
+    uint32_t hcIntervalSec    = DEFAULT_HC_INTERVAL_S;
+    uint32_t alertCdSec       = DEFAULT_ALERT_CD_S;
+    uint8_t  sensorFalhaMax   = DEFAULT_SENSOR_FALHA_MAX;
+    uint8_t  leiturasCiclo    = DEFAULT_LEITURAS_CICLO;
+    uint8_t  leiturasMin      = DEFAULT_LEITURAS_MIN;
+    uint32_t sleepIntervalSec = DEFAULT_SLEEP_INTERVAL_S;
+    uint32_t bootCount        = 0;
+    uint32_t healthCount      = 0;
+    char tgToken[128]         = "";
+    char tgChatId[32]         = "";
+    char blynkToken[64]       = "";
+    char tsApiKey[32]         = "";
+    char tsChannel[16]        = "";
+    char wifiSsid[64]         = "";
+    char wifiPass[64]         = "";
+};
