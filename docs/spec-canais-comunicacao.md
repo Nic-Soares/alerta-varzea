@@ -31,10 +31,10 @@ O painel cobre duas areas: **nivel da agua** e **saude do sistema**.
 |-------------|--------|------|-----------|
 | `V0` | Gauge | `dist_cm` (float) | Nivel atual em cm — escala 0 a altura maxima |
 | `V1` | LED colorido | estado (0/1/2) | Verde=NORMAL, Amarelo=ATENCAO, Vermelho=RISCO |
-| `V2` | Label | texto do estado | "NORMAL" / "WARNING" / "CRITICAL" |
-| `V3` | Label | taxa cm/min | "Rate: +2.3 cm/min" ou "Rate: -1.1 cm/min" |
-| `V4` | Label | projecao | "Risk in ~8 min" ou "Stable" ou "Receding" |
-| `V5` | Label | timestamp | "Last reading: 14:32:07" |
+| `V2` | Label | texto do estado | "NORMAL" / "ATENCAO" / "RISCO" |
+| `V3` | Label | taxa cm/min | "Taxa: +2.3 cm/min" ou "Taxa: -1.1 cm/min" |
+| `V4` | Label | projecao | "Risco em ~8 min" ou "Estavel" ou "Baixando" |
+| `V5` | Label | timestamp | "Ultima leitura: 14:32:07" |
 | `V6` | LED | WiFi OK | Verde=conectado, Vermelho=offline |
 | `V7` | LED | boia OK | Verde=OK, Vermelho=falha detectada |
 | `V8` | LED | sensor OK | Verde=OK, Vermelho=falha detectada |
@@ -102,67 +102,67 @@ bool verificarEstabilizacao(float taxa) {
 
 Todas as mensagens incluem nivel atual, taxa e projecao quando disponivel.
 
-#### Entrada em WARNING (ATENCAO)
+#### Entrada em ATENCAO
 
 ```
-⚠️ WARNING: Water level at {dist}cm and rising ({taxa:.1f} cm/min).
-Risk threshold in ~{min} min if rate holds.
+⚠️ ATENCAO: Nivel em {dist}cm e subindo ({taxa:.1f} cm/min).
+Risco em ~{min} min se a taxa se mantiver.
 ```
 
 Se taxa nao disponivel ainda (janela incompleta):
 ```
-⚠️ WARNING: Water level at {dist}cm. Calculating rate...
+⚠️ ATENCAO: Nivel em {dist}cm. Calculando taxa...
 ```
 
-#### Estabilizacao em WARNING
+#### Estabilizacao em ATENCAO
 
 ```
-📊 Level stabilized at {dist}cm in warning zone.
-Current rate: {taxa:.1f} cm/min. Monitoring.
+📊 Nivel estabilizado em {dist}cm na zona de atencao.
+Taxa atual: {taxa:.1f} cm/min. Monitorando.
 ```
 
-#### Entrada em CRITICAL (RISCO)
+#### Entrada em RISCO
 
 ```
-🚨 CRITICAL: Water level reached {dist}cm ({taxa:.1f} cm/min).
-Danger zone active. Siren on. Consider evacuation.
+🚨 RISCO: Nivel critico em {dist}cm ({taxa:.1f} cm/min).
+Sirene ativada. Considere evacuar a area.
 ```
 
-#### Nivel subindo em CRITICAL
+#### Nivel subindo em RISCO
 
 Repetido a cada cooldown expirado enquanto taxa positiva:
 ```
-🚨 CRITICAL RISING: Level at {dist}cm, still rising ({taxa:.1f} cm/min).
-Evacuate the area immediately.
+🚨 RISCO CRESCENTE: Nivel em {dist}cm, ainda subindo ({taxa:.1f} cm/min).
+Evacue a area imediatamente.
 ```
 
-#### Estabilizacao em CRITICAL
+#### Estabilizacao em RISCO
 
 ```
-⚠️ Level stabilized in critical zone at {dist}cm.
-Rate: {taxa:.1f} cm/min. Stay alert — siren remains active.
+⚠️ Nivel estabilizado na zona critica em {dist}cm.
+Taxa: {taxa:.1f} cm/min. Sirene permanece ativa. Fique alerta.
 ```
 
 #### Nivel comecando a baixar (em qualquer estado elevado)
 
 Disparado quando taxa muda de positiva para negativa apos janela estavel:
 ```
-📉 Level receding. Current: {dist}cm. Rate: {taxa:.1f} cm/min.
-Monitoring stabilization.
+📉 Nivel comecando a baixar. Atual: {dist}cm. Taxa: {taxa:.1f} cm/min.
+Monitorando estabilizacao.
 ```
 
-#### Retorno de CRITICAL para WARNING
+#### Retorno de RISCO para ATENCAO
 
 ```
-✅ Level back to warning zone ({dist}cm). Siren off.
-Still above normal — monitoring continues.
+✅ Nivel retornou a zona de atencao ({dist}cm). Sirene desligada.
+Ainda acima do normal — monitoramento continua.
 ```
 
 #### Retorno para NORMAL
 
 ```
-✅ ALL CLEAR: Level back to normal ({dist}cm).
-System returning to standby. Stay safe.
+✅ TUDO CERTO: Nivel voltou ao normal ({dist}cm).
+Sistema retornando ao modo de espera. Fique seguro.
 ```
 
 ---
@@ -172,7 +172,7 @@ System returning to standby. Stay safe.
 ```
 Transicao de estado         → mensagem de entrada (ignora cooldown)
 Estabilizacao detectada     → mensagem de estabilizacao (uma vez por estabilizacao)
-Taxa muda de sinal          → mensagem de receding (uma vez por mudanca)
+Taxa muda de sinal          → mensagem de nivel baixando (uma vez por mudanca)
 Cooldown expirado em RISCO  → mensagem repetida (RISING ou STABILIZED conforme taxa)
 Retorno entre estados       → mensagem de retorno (ignora cooldown)
 ```
@@ -186,6 +186,6 @@ estado mude e a condicao ocorra novamente.
 
 ```cpp
 bool estabilizacaoReportada  = false; // zerada em toda transicao de estado
-bool recedingReportado       = false; // zerado quando taxa volta a positiva
+bool nivelBaixandoReportado  = false; // zerado quando taxa volta a positiva
 float taxaAnterior           = 0.0f;  // detectar mudanca de sinal
 ```

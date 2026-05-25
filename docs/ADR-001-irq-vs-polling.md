@@ -62,6 +62,4 @@ configuravel via `Preferences` (chave `HC_INTERVAL`, padrao 300s).
 - Se o sinal da boia for mantido LOW continuamente (boia presa), o sistema nao retorna
   ao deep sleep pelo caminho normal — implementar timeout de sessao.
 
-**Neutras:**
-- O sinal da bomba d'agua continua sendo lido como contexto operacional apos o wake,
-  mas nao e fonte de wake nem gate do sistema.
+

@@ -140,7 +140,7 @@ algo no proprio sistema nao esta funcionando. Cobre tres casos:
   boia presa, desconectada ou com defeito mecanico/eletrico.
 - LED azul pisca rapidamente.
 - Log Serial: `"FALHA BOIA: dist=%dcm, boia inativa"`.
-- Alerta Telegram: `"ATENCAO TECNICA: nivel em %dcm mas boia nao acionou. Verificar sensor boia."`.
+- Alerta Telegram: `"⚠️ AVISO TECNICO: Nivel em %dcm mas sensor boia nao acionou. Verificar boia."`.
 - Importante: o nivel pode ser critico — a mensagem deixa claro que ha risco real
   mesmo sendo uma falha de sensor.
 
@@ -151,7 +151,7 @@ algo no proprio sistema nao esta funcionando. Cobre tres casos:
   que ha agua), sirene se ja estava ativa.
 - LED azul pisca rapidamente em adicao ao LED de estado — indica problema tecnico.
 - Log Serial: `"FALHA SENSOR: %d leituras invalidas consecutivas, boia ativa"`.
-- Alerta Telegram: `"ATENCAO TECNICA: sensor ultrass. sem leitura valida. Boia ativa — ha agua. Verificar sensor."`.
+- Alerta Telegram: `"⚠️ AVISO TECNICO: Sensor ultrass. sem leitura valida. Boia ativa — ha agua. Verificar sensor."`.
 - Sistema NAO entra em deep sleep enquanto boia estiver ativa — continua tentando
   medir a cada ciclo. Se uma leitura valida retornar, zera o contador e retoma
   operacao normal.
@@ -354,17 +354,17 @@ Acoes na entrada do estado:
 - LED amarelo ON; LEDs verde e vermelho OFF; rele OFF.
 - Calcula taxa via janela deslizante.
 - Envia alerta Telegram de entrada (ignora cooldown).
-- `BlynkClient::updateEstado("WARNING")` com notificacao push.
+- `BlynkClient::updateEstado("ATENCAO")` com notificacao push.
 - `ThingSpeakClient::send(dist, 1)` imediato.
-- Zera `estabilizacaoReportada` e `recedingReportado`.
+- Zera `estabilizacaoReportada` e `nivelBaixandoReportado`.
 
 Acoes continuadas em ATENCAO:
 - `BlynkClient` atualiza V0/V2/V3/V4/V5 a cada leitura valida.
 - `ThingSpeakClient::send` a cada 15s (rate limit).
 - Verifica estabilizacao: se `verificarEstabilizacao(taxa)` e `!estabilizacaoReportada`
   → envia mensagem de estabilizacao e seta `estabilizacaoReportada = true`.
-- Verifica mudanca de sinal da taxa: se taxa ficou negativa e `!recedingReportado`
-  → envia mensagem de receding e seta `recedingReportado = true`.
+- Verifica mudanca de sinal da taxa: se taxa ficou negativa e `!nivelBaixandoReportado`
+  → envia mensagem de nivel baixando e seta `nivelBaixandoReportado = true`.
 - Cooldown `ALERT_CD`: envia atualizacao periodica com nivel e taxa atual.
 - Se WiFi indisponivel: `alertQueue.push(ATENCAO, dist, millis())`.
 
@@ -380,20 +380,20 @@ Acoes na entrada do estado:
 - LED vermelho ON; LEDs verde e amarelo OFF.
 - Rele ON — sirene ativa.
 - Calcula taxa via janela deslizante.
-- Envia alerta Telegram de entrada CRITICAL imediatamente (override de cooldown).
-- `BlynkClient::updateEstado("CRITICAL")` com notificacao push de alta prioridade.
+- Envia alerta Telegram de entrada em RISCO imediatamente (override de cooldown).
+- `BlynkClient::updateEstado("RISCO")` com notificacao push de alta prioridade.
 - `ThingSpeakClient::send(dist, 2)` imediato.
-- Zera `estabilizacaoReportada` e `recedingReportado`.
+- Zera `estabilizacaoReportada` e `nivelBaixandoReportado`.
 - `lastAlert = millis()`.
 
 Acoes continuadas em RISCO:
 - `BlynkClient` atualiza V0/V2/V3/V4/V5 a cada leitura valida.
 - `ThingSpeakClient::send` a cada 15s.
 - Verifica estabilizacao: se `verificarEstabilizacao(taxa)` e `!estabilizacaoReportada`
-  → envia mensagem STABILIZED IN CRITICAL e seta `estabilizacaoReportada = true`.
-- Verifica mudanca de sinal: se taxa negativa e `!recedingReportado`
-  → envia mensagem RECEDING e seta `recedingReportado = true`.
-- Cooldown expirado com taxa positiva → envia mensagem CRITICAL RISING com nivel e taxa.
+  → envia mensagem de estabilizacao em zona critica e seta `estabilizacaoReportada = true`.
+- Verifica mudanca de sinal: se taxa negativa e `!nivelBaixandoReportado`
+  → envia mensagem de nivel baixando e seta `nivelBaixandoReportado = true`.
+- Cooldown expirado com taxa positiva → envia mensagem de risco crescente com nivel e taxa.
 - Cooldown expirado com taxa negativa ou zero → envia atualizacao com nivel e taxa.
 - Se WiFi indisponivel: fila + sirene e LED funcionam normalmente.
 

@@ -27,7 +27,7 @@ Adotar **ambas as plataformas com responsabilidades separadas**:
 
 | Plataforma | Responsabilidade | Acionamento |
 |-----------|-----------------|-------------|
-| **Blynk** | Painel operacional — estado atual em tempo real | A cada mudanca de estado e em intervalos via `HC_INTERVAL` |
+| **Blynk** | Painel operacional — estado atual em tempo real | V0/V2/V3/V4/V5 a cada leitura valida (~500ms); V1/V6/V7/V8 apenas em mudanca de status |
 | **ThingSpeak** | Historico de serie temporal — nivel e estado | A cada ciclo de leitura (respeitando rate limit de 15s) |
 
 Ambas sao acessadas via **HTTP GET** usando `HTTPClient.h` do Arduino framework,
@@ -36,6 +36,27 @@ de dependencias no PlatformIO.
 
 O Telegram permanece como canal de alerta ativo independente das duas plataformas
 — e o unico canal que chega ao usuario sem que ele precise abrir nenhum app.
+
+### Pinos virtuais Blynk
+
+| Virtual Pin | Widget | Dado | Descricao |
+|-------------|--------|------|-----------|
+| `V0` | Gauge | `dist_cm` (float) | Nivel atual em cm |
+| `V1` | LED colorido | estado (0/1/2) | Verde=NORMAL, Amarelo=ATENCAO, Vermelho=RISCO |
+| `V2` | Label | texto do estado | "NORMAL" / "ATENCAO" / "RISCO" |
+| `V3` | Label | taxa cm/min | "Taxa: +2.3 cm/min" |
+| `V4` | Label | projecao | "Risco em ~8 min" / "Estavel" / "Baixando" |
+| `V5` | Label | timestamp | "Ultima leitura: 14:32:07" |
+| `V6` | LED | WiFi OK | Verde=conectado, Vermelho=offline |
+| `V7` | LED | boia OK | Verde=OK, Vermelho=falha |
+| `V8` | LED | sensor OK | Verde=OK, Vermelho=falha |
+
+### Campos ThingSpeak
+
+| Field | Dado | Tipo | Descricao |
+|-------|------|------|-----------|
+| `field1` | `dist_cm` | float | Distancia medida em cm |
+| `field2` | `estado` | int | 0=NORMAL, 1=ATENCAO, 2=RISCO |
 
 ---
 

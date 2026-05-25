@@ -60,15 +60,14 @@ flood-monitor/
 
 | GPIO | Componente | Funcao | Modo | Pull | Observacao |
 |------|-----------|--------|------|------|------------|
-| 4 | JSN-SR04T — Trigger | Disparo do pulso ultrass^onico | OUTPUT | — | Pulso de 10 us via `digitalWrite` |
-| 5 | JSN-SR04T — Echo | Retorno do eco | INPUT | — | Leitura via `pulseIn()` |
-| 13 | Sensor boia | Deteccao de nivel minimo | INPUT | PULLUP interno | LOW = boia ativa; configurado com `INPUT_PULLUP` |
-| 14 | Sinal bomba d'agua | Contexto operacional | INPUT | PULLUP interno | Nao e gate do sistema — apenas contexto |
-| 16 | LED verde | Estado NORMAL | OUTPUT | — | Resistor 330 ohm em serie |
-| 17 | LED amarelo | Estado ATENCAO | OUTPUT | — | Resistor 330 ohm em serie |
-| 18 | LED vermelho | Estado RISCO | OUTPUT | — | Resistor 330 ohm em serie |
-| 19 | LED azul | Status do sistema | OUTPUT | — | Resistor 330 ohm em serie |
-| 21 | Modulo rele | Acionamento da sirene | OUTPUT | — | Verificar logica do rele: ativo em HIGH ou LOW |
+| 22 | JSN-SR04T — Trigger | Disparo do pulso ultrass^onico | OUTPUT | — | Pulso de 10 us via `digitalWrite` |
+| 23 | JSN-SR04T — Echo | Retorno do eco | INPUT | — | Leitura via `pulseIn()` |
+| 25 | Sensor boia | Deteccao de nivel minimo | INPUT | PULLUP interno | LOW = boia ativa; configurado com `INPUT_PULLUP` |
+| 14 | LED verde | Estado NORMAL | OUTPUT | — | Resistor 330 ohm em serie |
+| 12 | LED amarelo | Estado ATENCAO | OUTPUT | — | Resistor 330 ohm em serie |
+| 13 | LED vermelho | Estado RISCO | OUTPUT | — | Resistor 330 ohm em serie |
+| 26 | LED azul | Status do sistema | OUTPUT | — | Resistor 330 ohm em serie |
+| 13 | Modulo rele | Acionamento da sirene | OUTPUT | — | Verificar logica do rele: ativo em HIGH ou LOW |
 
 ---
 

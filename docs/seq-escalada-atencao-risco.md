@@ -37,9 +37,9 @@ sequenceDiagram
 
     ESP->>ACT: LED amarelo ON
     ESP->>CD: lastAlert = millis()
-    ESP->>TG: POST sendMessage "⚠️ WARNING: Water level at 47cm and rising (2.1 cm/min). Risk threshold in ~8 min if rate holds."
+    ESP->>TG: POST sendMessage "⚠️ ATENCAO: Nivel em 47cm e subindo (2.1 cm/min). Risco em ~8 min se a taxa se mantiver."
     TG-->>ESP: HTTP 200
-    ESP->>BL: GET /update?token=...&v1=WARNING
+    ESP->>BL: GET /update?token=...&v1=ATENCAO
     BL-->>ESP: HTTP 200
     ESP->>TS: GET /update?api_key=...&field1=47&field2=1
     TS-->>ESP: HTTP 200
@@ -58,9 +58,9 @@ sequenceDiagram
 
     Note over ESP: escalada — ignora cooldown restante
     ESP->>ACT: LED vermelho ON + rele sirene ON
-    ESP->>TG: POST sendMessage "🚨 CRITICAL: Water level reached 27cm (3.4 cm/min). Danger zone active. Siren on. Consider evacuation."
+    ESP->>TG: POST sendMessage "🚨 RISCO: Nivel critico em 27cm (3.4 cm/min). Sirene ativada. Considere evacuar a area."
     TG-->>ESP: HTTP 200
-    ESP->>BL: GET /update?token=...&v1=CRITICAL
+    ESP->>BL: GET /update?token=...&v1=RISCO
     BL-->>ESP: HTTP 200
     ESP->>TS: GET /update?api_key=...&field1=27&field2=2
     TS-->>ESP: HTTP 200
@@ -70,7 +70,7 @@ sequenceDiagram
         ESP->>SENS: pulseIn
         SENS-->>ESP: dist = 25cm
         alt cooldown expirado (> 60s)
-            ESP->>TG: POST "🚨 CRITICAL RISING: Level at 25cm, still rising (2.8 cm/min). Evacuate the area immediately."
+            ESP->>TG: POST "🚨 RISCO CRESCENTE: Nivel em 25cm, ainda subindo (2.8 cm/min). Evacue a area imediatamente."
             TG-->>ESP: HTTP 200
             ESP->>CD: lastAlert = millis()
         else cooldown ativo
@@ -84,7 +84,7 @@ sequenceDiagram
     SM-->>ESP: ATENCAO (histerese satisfeita)
 
     ESP->>ACT: rele sirene OFF, LED vermelho OFF, LED amarelo ON
-    ESP->>TG: POST "✅ Level back to warning zone (34cm). Siren off. Still above normal — monitoring continues."
+    ESP->>TG: POST "✅ Nivel retornou a zona de atencao (34cm). Sirene desligada. Ainda acima do normal — monitoramento continua."
     TG-->>ESP: HTTP 200
 ```
 

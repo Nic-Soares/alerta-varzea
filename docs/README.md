@@ -56,19 +56,18 @@ flood-monitor/
 
 ## Tabela de pinos — ESP32 DevKit V1
 
-> GPIO 0, 2, 12 sao strapping pins — evitar. GPIO 6-11 sao reservados para flash SPI.
+> GPIO 0, 2 sao strapping pins — evitar. GPIO 6-11 sao reservados para flash SPI.
+> GPIO 12 e strapping pin mas esta em uso para LED amarelo — manter LOW na inicializacao.
 
 | GPIO | Componente | Funcao | Modo | Pull | Observacao |
 |------|-----------|--------|------|------|------------|
-| 4 | JSN-SR04T — Trigger | Disparo do pulso ultrass^onico | OUTPUT | — | Pulso de 10 us via `digitalWrite` |
-| 5 | JSN-SR04T — Echo | Retorno do eco | INPUT | — | Leitura via `pulseIn()` |
-| 13 | Sensor boia | Deteccao de nivel minimo | INPUT | PULLUP interno | LOW = boia ativa; configurado com `INPUT_PULLUP` |
-| 14 | Sinal bomba d'agua | Contexto operacional | INPUT | PULLUP interno | Nao e gate do sistema — apenas contexto |
-| 16 | LED verde | Estado NORMAL | OUTPUT | — | Resistor 330 ohm em serie |
-| 17 | LED amarelo | Estado ATENCAO | OUTPUT | — | Resistor 330 ohm em serie |
-| 18 | LED vermelho | Estado RISCO | OUTPUT | — | Resistor 330 ohm em serie |
-| 19 | LED azul | Status do sistema | OUTPUT | — | Resistor 330 ohm em serie |
-| 21 | Modulo rele | Acionamento da sirene | OUTPUT | — | Verificar logica do rele: ativo em HIGH ou LOW |
+| 22 | HC-SR04 / JSN-SR04T — Trigger | Disparo do pulso ultrass onico | OUTPUT | — | Pulso de 10 us via `digitalWrite` |
+| 23 | HC-SR04 / JSN-SR04T — Echo | Retorno do eco | INPUT | — | Leitura via `pulseIn()` |
+| 25 | Sensor boia | Deteccao de nivel | INPUT | PULLUP interno | LOW = boia ativa; configurado com `INPUT_PULLUP` |
+| 14 | LED verde | Estado NORMAL | OUTPUT | — | Resistor 330 ohm em serie |
+| 12 | LED amarelo | Estado ATENCAO | OUTPUT | — | Resistor 330 ohm em serie; strapping pin — garantir LOW no boot |
+| 13 | LED vermelho + Modulo rele | Estado RISCO + Acionamento da sirene | OUTPUT | — | Compartilham pino via protoboard — ligam e desligam juntos em RISCO |
+| 26 | LED azul | Status do sistema | OUTPUT | — | Resistor 330 ohm em serie |
 
 ---
 
