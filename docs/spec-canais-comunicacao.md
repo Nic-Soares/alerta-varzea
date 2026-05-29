@@ -8,47 +8,40 @@
 
 ## ThingSpeak — historico de serie temporal
 
-Envia a cada 15s (rate limit do plano gratuito).
+Envia a cada 15s (rate limit do plano gratuito). Unico proposito: registrar
+o historico da altura da agua ao longo do tempo.
 
 | Field | Dado | Tipo | Descricao |
 |-------|------|------|-----------|
-| `field1` | `dist_cm` | float | Distancia medida em cm |
-| `field2` | `estado` | int | 0=NORMAL, 1=ATENCAO, 2=RISCO |
+| `field1` | `altura_cm` | float | Altura da agua em cm — `DIST_MAX - dist_cm` |
 
-O grafico de `field1` ao longo do tempo mostra a curva do nivel subindo e baixando.
-O `field2` permite filtrar e colorir eventos no dashboard do ThingSpeak.
+O grafico de `field1` ao longo do tempo mostra a curva do nivel subindo e
+baixando durante o evento. Nenhum outro dado e enviado ao ThingSpeak.
 
 ---
 
 ## Blynk — painel operacional do morador
 
 O morador abre o app para ver o estado atual enquanto esta longe da regiao.
-O painel cobre duas areas: **nivel da agua** e **saude do sistema**.
+Documentacao completa em `docs/spec-blynk-dashboard.md`.
 
 ### Pinos virtuais
 
 | Virtual Pin | Widget | Dado | Descricao |
 |-------------|--------|------|-----------|
-| `V0` | Gauge | `dist_cm` (float) | Nivel atual em cm — escala 0 a altura maxima |
-| `V1` | LED colorido | estado (0/1/2) | Verde=NORMAL, Amarelo=ATENCAO, Vermelho=RISCO |
-| `V2` | Label | texto do estado | "NORMAL" / "ATENCAO" / "RISCO" |
-| `V3` | Label | taxa cm/min | "Taxa: +2.3 cm/min" ou "Taxa: -1.1 cm/min" |
-| `V4` | Label | projecao | "Risco em ~8 min" ou "Estavel" ou "Baixando" |
-| `V5` | Label | uptime | "Xs" onde X = millis()/1000 desde o boot |
-| `V6` | LED | WiFi OK | Verde=conectado, Vermelho=offline |
-| `V7` | LED | boia OK | Verde=OK, Vermelho=falha detectada |
-| `V8` | LED | sensor OK | Verde=OK, Vermelho=falha detectada |
+| `V0` | Gauge | `altura_cm` (float) | Altura da agua em cm — `DIST_MAX - dist_cm` |
+| `V2` | Gauge | risco (0/50/100) | NORMAL=0, ATENCAO=50, RISCO=100 |
+| `V4` | Label | texto direcional | "Subindo X.Xcm/min \| Risco em Xmin", "Baixando", "Estavel" |
+| `V7` | LED | saude da boia | 255=OK, 0=falha tecnica detectada (Caminho C) |
+| `V8` | LED | saude do sensor | 255=OK, 0=falha tecnica detectada (Caminho D / N08c) |
 
 ### Atualizacao dos pinos
 
-Todos os pinos V0-V8 sao atualizados juntos via `BlynkClient::updateAll()`:
+Divididos em dois grupos — ver `spec-blynk-dashboard.md` para detalhes completos:
 
-- **Em transicao de estado** (`handleTransicao()`): imediatamente, sem gate de tempo.
-- **Em monitoramento continuo** (`monitoringCycle()`): rate-limitado a 1 req/10s
-  (`lastBlynkMs`). Plano gratuito Blynk suporta ~1 req/s; 10s e margem segura para
-  multiplas atualizacoes por ciclo (sensor + status flags).
-- **V6, V7, V8** (flags de saude): atualizados junto com os demais em cada chamada
-  `updateAll()` — nao ha gate separado para mudancas de status.
+- **Grupo dados (V0, V4):** send-on-change com heartbeat adaptativo por estado
+  (NORMAL=60s/1.0cm, ATENCAO=30s/0.5cm, RISCO=20s/0.3cm). Envio imediato em transicoes.
+- **Grupo status (V2, V7, V8):** event-driven — so envia quando o valor muda.
 
 ---
 
@@ -105,31 +98,32 @@ bool verificarEstabilizacao(float taxa) {
 
 ### Mensagens por situacao
 
-Todas as mensagens incluem nivel atual, taxa e projecao quando disponivel.
+Todas as mensagens reportam `altura_cm = DIST_MAX - dist_cm` (altura real da
+agua, nao a distancia bruta do sensor). Nenhuma mensagem e enviada em estado NORMAL.
 
 #### Entrada em ATENCAO
 
 ```
-⚠️ ATENCAO: Nivel em {dist}cm e subindo ({taxa:.1f} cm/min).
+⚠️ ATENCAO: Nivel em {altura}cm e subindo ({taxa:.1f} cm/min).
 Risco em ~{min} min se a taxa se mantiver.
 ```
 
 Se taxa nao disponivel ainda (janela incompleta):
 ```
-⚠️ ATENCAO: Nivel em {dist}cm. Calculando taxa...
+⚠️ ATENCAO: Nivel em {altura}cm. Calculando taxa...
 ```
 
 #### Estabilizacao em ATENCAO
 
 ```
-📊 Nivel estabilizado em {dist}cm na zona de atencao.
+📊 Nivel estabilizado em {altura}cm na zona de atencao.
 Taxa atual: {taxa:.1f} cm/min. Monitorando.
 ```
 
 #### Entrada em RISCO
 
 ```
-🚨 RISCO: Nivel critico em {dist}cm ({taxa:.1f} cm/min).
+🚨 RISCO: Nivel critico em {altura}cm ({taxa:.1f} cm/min).
 Sirene ativada. Considere evacuar a area.
 ```
 
@@ -137,14 +131,14 @@ Sirene ativada. Considere evacuar a area.
 
 Repetido a cada cooldown expirado enquanto taxa positiva:
 ```
-🚨 RISCO CRESCENTE: Nivel em {dist}cm, ainda subindo ({taxa:.1f} cm/min).
+🚨 RISCO CRESCENTE: Nivel em {altura}cm, ainda subindo ({taxa:.1f} cm/min).
 Evacue a area imediatamente.
 ```
 
 #### Estabilizacao em RISCO
 
 ```
-⚠️ Nivel estabilizado na zona critica em {dist}cm.
+⚠️ Nivel estabilizado na zona critica em {altura}cm.
 Taxa: {taxa:.1f} cm/min. Sirene permanece ativa. Fique alerta.
 ```
 
@@ -152,21 +146,21 @@ Taxa: {taxa:.1f} cm/min. Sirene permanece ativa. Fique alerta.
 
 Disparado quando taxa muda de positiva para negativa apos janela estavel:
 ```
-📉 Nivel comecando a baixar. Atual: {dist}cm. Taxa: {taxa:.1f} cm/min.
+📉 Nivel comecando a baixar. Atual: {altura}cm. Taxa: {taxa:.1f} cm/min.
 Monitorando estabilizacao.
 ```
 
 #### Retorno de RISCO para ATENCAO
 
 ```
-✅ Nivel retornou a zona de atencao ({dist}cm). Sirene desligada.
+✅ Nivel retornou a zona de atencao ({altura}cm). Sirene desligada.
 Ainda acima do normal — monitoramento continua.
 ```
 
 #### Retorno para NORMAL
 
 ```
-✅ TUDO CERTO: Nivel voltou ao normal ({dist}cm).
+✅ TUDO CERTO: Nivel voltou ao normal ({altura}cm).
 Sistema retornando ao modo de espera. Fique seguro.
 ```
 
