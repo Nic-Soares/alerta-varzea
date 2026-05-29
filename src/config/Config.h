@@ -13,7 +13,7 @@ static constexpr uint8_t GPIO_LED_AZL = 26;
 // --- Sistema ---
 static constexpr uint32_t SERIAL_BAUD     = 115200;
 static constexpr char     PREFS_NS[]      = "flood-cfg";
-static constexpr uint8_t  PREFS_SCHEMA    = 6;   // bump para forcar re-init com putString de credenciais
+static constexpr uint8_t  PREFS_SCHEMA    = 7;   // bump para adicionar DIST_MAX
 static constexpr size_t   ALERT_QUEUE_MAX = 20;
 
 // --- Sensor ultrass onico ---
@@ -31,6 +31,7 @@ static constexpr uint8_t LEITURAS_ESTAVEL = 5;      // ciclos consecutivos estav
 static constexpr float    DEFAULT_T_WARN           = 19.0f;
 static constexpr float    DEFAULT_T_CRIT           = 7.0f;
 static constexpr float    DEFAULT_HYST             = 3.0f;
+static constexpr float    DEFAULT_DIST_MAX         = 25.0f;
 static constexpr uint32_t DEFAULT_DEBOUNCE_MS      = 200;
 static constexpr uint32_t DEFAULT_HC_INTERVAL_S    = 60;    // 1 minuto entre health checks
 static constexpr uint32_t DEFAULT_ALERT_CD_S       = 60;
@@ -55,6 +56,7 @@ struct PersistedConfig {
     uint8_t  leiturasCiclo    = DEFAULT_LEITURAS_CICLO;
     uint8_t  leiturasMin      = DEFAULT_LEITURAS_MIN;
     uint32_t sleepIntervalSec = DEFAULT_SLEEP_INTERVAL_S;
+    float    distMax          = DEFAULT_DIST_MAX;
     uint32_t bootCount        = 0;
     uint32_t healthCount      = 0;
     char tgToken[128]         = "8657303696:AAEH8z1SHdXRUjoR1eG9J7AQDrFbAZKLLTM";

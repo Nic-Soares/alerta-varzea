@@ -38,7 +38,8 @@ static unsigned long lastWifiRetry    = 0;
 static unsigned long lastCycleMs      = 0;
 static unsigned long wifiConnectStart = 0;
 static unsigned long lastDmodReportMs = 0;  // Caminho D: cooldown de relatorio periodico
-static unsigned long lastBlynkMs      = 0;  // rate-limit Blynk (max 1 req/10s em steady-state)
+static unsigned long lastBlynkDataMs  = 0;
+static float         lastBlynkDistSent = -1.0f;
 static bool          wifiConnecting   = false;
 static bool          boiaPrevAtiva    = false;  // detecta reativacao da boia no Caminho C
 
@@ -69,6 +70,7 @@ static void loadConfig() {
         prefs.putUChar("LEIT_CICLO",  cfg.leiturasCiclo);
         prefs.putUChar("LEIT_MIN",    cfg.leiturasMin);
         prefs.putULong("SLEEP_INT",   cfg.sleepIntervalSec);
+        prefs.putFloat("DIST_MAX",    cfg.distMax);
         prefs.putULong("bootCount",   0);
         prefs.putULong("healthCount", 0);
         // Strings nao persistem via put*/get* numerico — precisam de putString
@@ -92,6 +94,7 @@ static void loadConfig() {
     cfg.leiturasCiclo    = prefs.getUChar ("LEIT_CICLO",  cfg.leiturasCiclo);
     cfg.leiturasMin      = prefs.getUChar ("LEIT_MIN",    cfg.leiturasMin);
     cfg.sleepIntervalSec = prefs.getULong ("SLEEP_INT",   cfg.sleepIntervalSec);
+    cfg.distMax          = prefs.getFloat ("DIST_MAX",    cfg.distMax);
     cfg.bootCount        = prefs.getULong ("bootCount",   0);
     cfg.healthCount      = prefs.getULong ("healthCount", 0);
 
@@ -219,93 +222,112 @@ static String msgSistemaAtivo() {
 
 static String msgEncerrado(float dist) {
     char buf[120];
+    float altura = cfg.distMax - dist;
     snprintf(buf, sizeof(buf),
-        "Monitoramento encerrado — nivel normalizado (%.1fcm). Retornando ao modo de espera.", dist);
+        "Monitoramento encerrado — nivel normalizado (%.1fcm). Retornando ao modo de espera.", altura);
     return buf;
 }
 
 static String msgAtencaoEntrada(float dist, float taxa, uint8_t jCount) {
     char buf[200];
+    float altura = cfg.distMax - dist;
     if (taxa > 0.0f && jCount >= 2) {
         float proj = sm.projetarMinutos(dist, cfg.tCrit, taxa);
         if (proj > 0.0f)
             snprintf(buf, sizeof(buf),
                 "⚠️ ATENCAO: Nivel em %.1fcm e subindo (%.1f cm/min). Risco em ~%.0f min se a taxa se mantiver.",
-                dist, taxa, proj);
+                altura, taxa, proj);
         else
             snprintf(buf, sizeof(buf),
-                "⚠️ ATENCAO: Nivel em %.1fcm e subindo (%.1f cm/min).", dist, taxa);
+                "⚠️ ATENCAO: Nivel em %.1fcm e subindo (%.1f cm/min).", altura, taxa);
     } else {
-        snprintf(buf, sizeof(buf), "⚠️ ATENCAO: Nivel em %.1fcm. Calculando taxa...", dist);
+        snprintf(buf, sizeof(buf), "⚠️ ATENCAO: Nivel em %.1fcm. Calculando taxa...", altura);
     }
     return buf;
 }
 
 static String msgAtencaoEstabilizada(float dist, float taxa) {
     char buf[200];
+    float altura = cfg.distMax - dist;
     snprintf(buf, sizeof(buf),
         "📊 Nivel estabilizado em %.1fcm na zona de atencao. Taxa atual: %.1f cm/min. Monitorando.",
-        dist, taxa);
+        altura, taxa);
     return buf;
 }
 
 static String msgRiscoEntrada(float dist, float taxa) {
     char buf[200];
+    float altura = cfg.distMax - dist;
     snprintf(buf, sizeof(buf),
         "🚨 RISCO: Nivel critico em %.1fcm (%.1f cm/min). Sirene ativada. Considere evacuar a area.",
-        dist, taxa);
+        altura, taxa);
     return buf;
 }
 
 static String msgRiscoCrescente(float dist, float taxa) {
     char buf[200];
+    float altura = cfg.distMax - dist;
     snprintf(buf, sizeof(buf),
         "🚨 RISCO CRESCENTE: Nivel em %.1fcm, ainda subindo (%.1f cm/min). Evacue a area imediatamente.",
-        dist, taxa);
+        altura, taxa);
     return buf;
 }
 
 static String msgRiscoEstabilizado(float dist, float taxa) {
     char buf[200];
+    float altura = cfg.distMax - dist;
     snprintf(buf, sizeof(buf),
         "⚠️ Nivel estabilizado na zona critica em %.1fcm. Taxa: %.1f cm/min. Sirene permanece ativa. Fique alerta.",
-        dist, taxa);
+        altura, taxa);
     return buf;
 }
 
 static String msgNivelBaixando(float dist, float taxa) {
     char buf[200];
+    float altura = cfg.distMax - dist;
     snprintf(buf, sizeof(buf),
         "📉 Nivel comecando a baixar. Atual: %.1fcm. Taxa: %.1f cm/min. Monitorando estabilizacao.",
-        dist, taxa);
+        altura, taxa);
     return buf;
 }
 
 static String msgRetornoAtencao(float dist) {
     char buf[200];
+    float altura = cfg.distMax - dist;
     snprintf(buf, sizeof(buf),
         "✅ Nivel retornou a zona de atencao (%.1fcm). Sirene desligada. Ainda acima do normal — monitoramento continua.",
-        dist);
+        altura);
     return buf;
 }
 
 static String msgRetornoNormal(float dist) {
     char buf[200];
+    float altura = cfg.distMax - dist;
     snprintf(buf, sizeof(buf),
         "✅ TUDO CERTO: Nivel voltou ao normal (%.1fcm). Sistema retornando ao modo de espera. Fique seguro.",
-        dist);
+        altura);
     return buf;
 }
 
 static String msgFalhaBoia(float dist) {
     char buf[200];
+    float altura = cfg.distMax - dist;
     snprintf(buf, sizeof(buf),
-        "⚠️ AVISO TECNICO: Nivel em %.1fcm mas sensor boia nao acionou. Verificar boia.", dist);
+        "⚠️ AVISO TECNICO: Nivel em %.1fcm mas sensor boia nao acionou. Verificar boia.", altura);
     return buf;
 }
 
 static String msgFalhaSensor() {
     return "⚠️ AVISO TECNICO: Sensor ultrass. sem leitura valida. Boia ativa — ha agua. Verificar sensor.";
+}
+
+// Caminho D: sensor discorda da boia. Nivel estimado = tWarn (limiar que ativou a boia).
+static String msgFalhaSensorCaminhoD(float alturaEstimada) {
+    char buf[220];
+    snprintf(buf, sizeof(buf),
+        "⚠️ AVISO TECNICO: Sensor ultrass. nao corresponde a boia. Nivel estimado >= %.1fcm (limiar de acionamento da boia). Verificar sensor.",
+        alturaEstimada);
+    return buf;
 }
 
 // ============================================================
@@ -369,9 +391,10 @@ static void handleTimerWake() {
             boiaOkFlg = false;
             sendOrQueue(msgFalhaBoia(dist < 0 ? 0.0f : dist));
             esp_task_wdt_reset();
-            blynk.updateAll(ATENCAO, dist < 0 ? 0.0f : dist, 0, 0, wifiOk, false, true);
+            blynk.updateData(dist < 0 ? 0.0f : dist, cfg.distMax, 0, 0);
+            blynk.updateStatus(ATENCAO, false, true);
             esp_task_wdt_reset();
-            thingspeak.send(dist < 0 ? 0.0f : dist, ATENCAO);
+            thingspeak.send(dist < 0 ? 0.0f : dist, cfg.distMax);
         }
         Serial.println("health: iniciando monitoramento (boia ativa ou falha boia)");
         return;  // cai no fluxo de monitoramento em setup()
@@ -385,7 +408,8 @@ static void handleTimerWake() {
             "⚠️ AVISO TECNICO: Sensor ultrass. sem leitura valida no health check. Verificar instalacao do sensor.");
         sendOrQueue(buf);
         esp_task_wdt_reset();
-        blynk.updateAll(STANDBY, dist, 0, 0, wifiOk, true, false);
+        blynk.updateData(dist, cfg.distMax, 0, 0);
+        blynk.updateStatus(STANDBY, true, false);
         esp_task_wdt_reset();
     }
 
@@ -404,9 +428,10 @@ static void handleTimerWake() {
         delay(200);
         esp_task_wdt_reset();
         // Notifica canais com status OK (spec: Caminho A)
-        blynk.updateAll(NORMAL, dist, 0.0f, 0.0f, wifiOk, true, true);
+        blynk.updateData(dist, cfg.distMax, 0.0f, 0.0f);
+        blynk.updateStatus(NORMAL, true, true);
         esp_task_wdt_reset();
-        thingspeak.send(dist, NORMAL);
+        thingspeak.send(dist, cfg.distMax);
         esp_task_wdt_reset();
     } else {
         // HEALTH_SENSOR_FALHA: apenas LED Sistema — 3 piscadas longas e visiveis
@@ -452,7 +477,8 @@ static void iniciarMonitoramento() {
     lastHealthMs     = millis();
     lastCycleMs      = 0;
     lastDmodReportMs = 0;
-    lastBlynkMs      = millis();  // forca gap de 10s antes do primeiro update periodico
+    lastBlynkDataMs  = millis();  // forca gap antes do primeiro update periodico
+    lastBlynkDistSent = -1.0f;
     boiaPrevAtiva    = Sensors::boiaAtiva();
 
     Serial.print("monitoramento ativo | wifi=");
@@ -472,9 +498,10 @@ static void encerrarMonitoramento(float lastDist) {
         sendOrQueue(msgEncerrado(lastDist));  // Caminho B: nivel normalizado
     }
     esp_task_wdt_reset();
-    blynk.updateAll(STANDBY, lastDist < 0 ? 0 : lastDist, 0, 0, wifiOk, boiaOkFlg, sensorOkFlg);
+    blynk.updateData(lastDist < 0 ? 0 : lastDist, cfg.distMax, 0, 0);
+    blynk.updateStatus(STANDBY, boiaOkFlg, sensorOkFlg);
     esp_task_wdt_reset();
-    thingspeak.send(lastDist < 0 ? 0 : lastDist, NORMAL);
+    thingspeak.send(lastDist < 0 ? 0 : lastDist, cfg.distMax);
     // Usa sleepIntervalSec para retornar ao standby rapidamente apos o evento.
     // O ext0 da boia acorda imediatamente se o nivel subir de novo.
     SleepManager::enterDeepSleep(cfg.sleepIntervalSec);  // never returns
@@ -496,20 +523,20 @@ static void handleTransicao(SystemState prev, SystemState next, float dist, floa
         sendOrQueue(msgRetornoNormal(dist));
         esp_task_wdt_reset();
         lastAlertMs = 0;
-        blynk.updateAll(NORMAL, dist, taxa, proj, wifiOk, boiaOkFlg, sensorOkFlg);
-        lastBlynkMs = millis();
+        blynk.updateData(dist, cfg.distMax, taxa, proj);
+        blynk.updateStatus(NORMAL, boiaOkFlg, sensorOkFlg);
         esp_task_wdt_reset();
-        thingspeak.send(dist, NORMAL);
+        thingspeak.send(dist, cfg.distMax);
         return;
     }
     if (next == ATENCAO && prev == RISCO) {
         sendOrQueue(msgRetornoAtencao(dist));
         esp_task_wdt_reset();
         lastAlertMs = millis();
-        blynk.updateAll(ATENCAO, dist, taxa, proj, wifiOk, boiaOkFlg, sensorOkFlg);
-        lastBlynkMs = millis();
+        blynk.updateData(dist, cfg.distMax, taxa, proj);
+        blynk.updateStatus(ATENCAO, boiaOkFlg, sensorOkFlg);
         esp_task_wdt_reset();
-        thingspeak.send(dist, ATENCAO);
+        thingspeak.send(dist, cfg.distMax);
         return;
     }
 
@@ -518,20 +545,20 @@ static void handleTransicao(SystemState prev, SystemState next, float dist, floa
         sendOrQueue(msgAtencaoEntrada(dist, taxa, sm.getJCount()));
         esp_task_wdt_reset();
         lastAlertMs = millis();
-        blynk.updateAll(ATENCAO, dist, taxa, proj, wifiOk, boiaOkFlg, sensorOkFlg);
-        lastBlynkMs = millis();
+        blynk.updateData(dist, cfg.distMax, taxa, proj);
+        blynk.updateStatus(ATENCAO, boiaOkFlg, sensorOkFlg);
         esp_task_wdt_reset();
-        thingspeak.send(dist, ATENCAO);
+        thingspeak.send(dist, cfg.distMax);
         return;
     }
     if (next == RISCO) {
         sendOrQueue(msgRiscoEntrada(dist, taxa));
         esp_task_wdt_reset();
         lastAlertMs = millis();
-        blynk.updateAll(RISCO, dist, taxa, proj, wifiOk, boiaOkFlg, sensorOkFlg);
-        lastBlynkMs = millis();
+        blynk.updateData(dist, cfg.distMax, taxa, proj);
+        blynk.updateStatus(RISCO, boiaOkFlg, sensorOkFlg);
         esp_task_wdt_reset();
-        thingspeak.send(dist, RISCO);
+        thingspeak.send(dist, cfg.distMax);
         return;
     }
 }
@@ -552,7 +579,7 @@ static void monitoringCycle() {
                 Serial.println(" leituras invalidas consecutivas, boia ativa");
                 sendOrQueue(msgFalhaSensor());
                 esp_task_wdt_reset();
-                blynk.updateAll(sm.getState(), -1, 0, 0, wifiOk, true, false);
+                blynk.updateStatus(sm.getState(), true, false);
             }
             // Alertas fisicos permanecem ativos; continua tentando no proximo ciclo
         }
@@ -565,10 +592,12 @@ static void monitoringCycle() {
     if (boiaOkFlg && Sensors::boiaAtiva() && dist >= cfg.tWarn && sm.getState() == STANDBY) {
         if (sensorOkFlg) {
             sensorOkFlg = false;
+            float alturaEstimada = cfg.distMax - cfg.tWarn;
             Serial.println("FALHA SENSOR: sensor reporta normal mas boia esta ativa (Caminho D)");
-            sendOrQueue(msgFalhaSensor());
+            sendOrQueue(msgFalhaSensorCaminhoD(alturaEstimada));
             esp_task_wdt_reset();
-            blynk.updateAll(ATENCAO, dist, 0, 0, wifiOk, true, false);
+            blynk.updateData(cfg.tWarn, cfg.distMax, 0, 0);
+            blynk.updateStatus(ATENCAO, true, false);
             Actuators::setEstado(ATENCAO);
         }
         return; // Interrompe ciclo; StateMachine nao avanca — sensor nao e confiavel
@@ -629,16 +658,27 @@ static void monitoringCycle() {
         }
     }
 
-    // Painel Blynk: rate-limitado a 1 req/10s (plano gratuito limita ~1 req/s;
-    // atualizacoes imediatas em transicoes de estado acontecem em handleTransicao).
+    // Painel Blynk: gate adaptativo por estado e delta de nivel.
     // ThingSpeak: rate-limit interno de 15s.
     float proj = (taxa > 0.0f) ? sm.projetarMinutos(dist, cfg.tCrit, taxa) : -1.0f;
-    if (millis() - lastBlynkMs >= 10000UL) {
-        blynk.updateAll(next, dist, taxa, proj, wifiOk, boiaOkFlg, sensorOkFlg);
-        lastBlynkMs = millis();
-        esp_task_wdt_reset();
+    {
+        unsigned long intervalo = (next == RISCO)   ? 20000UL :
+                                  (next == ATENCAO)  ? 30000UL : 60000UL;
+        float delta = (next == RISCO)   ? 0.3f :
+                      (next == ATENCAO) ? 0.5f : 1.0f;
+
+        float alturaAtual = constrain(cfg.distMax - dist, 0.0f, cfg.distMax);
+        bool porTempo = (millis() - lastBlynkDataMs >= intervalo);
+        bool porDelta = (lastBlynkDistSent >= 0.0f && fabsf(alturaAtual - lastBlynkDistSent) >= delta);
+
+        if (porTempo || porDelta) {
+            blynk.updateData(dist, cfg.distMax, taxa, proj);
+            lastBlynkDataMs   = millis();
+            lastBlynkDistSent = alturaAtual;
+            esp_task_wdt_reset();
+        }
     }
-    thingspeak.send(dist, next);
+    thingspeak.send(dist, cfg.distMax);
 
     Serial.print("dist="); Serial.print(dist, 1);
     Serial.print("cm | estado="); Serial.print(next);
@@ -739,10 +779,8 @@ void loop() {
         cfg.healthCount++;
         saveCounters();
         Serial.println("health check em background");
-        // Reutiliza o slot do lastBlynkMs para nao adicionar chamada extra ao Blynk
-        if (wifiOk && millis() - lastBlynkMs >= 10000UL) {
-            blynk.updateAll(sm.getState(), -1, 0, 0, true, boiaOkFlg, sensorOkFlg);
-            lastBlynkMs = millis();
+        if (wifiOk) {
+            blynk.updateStatus(sm.getState(), boiaOkFlg, sensorOkFlg);
         }
     }
 
@@ -759,7 +797,7 @@ void loop() {
             lastDmodReportMs = millis();
             sendOrQueue("⚠️ [Modo degradado] Boia confirma presenca de agua. Sensor ultrass. sem leitura. Nivel nao quantificavel.");
             esp_task_wdt_reset();
-            blynk.updateAll(ATENCAO, 0, 0, 0, wifiOk, boiaOkFlg, sensorOkFlg);
+            blynk.updateStatus(ATENCAO, boiaOkFlg, sensorOkFlg);
             esp_task_wdt_reset();
         }
     }

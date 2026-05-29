@@ -13,17 +13,16 @@ void ThingSpeakClient::configure(const char* apiKey, const char* channel) {
 
 bool ThingSpeakClient::hasCredentials() const { return _apiKey[0] != '\0'; }
 
-bool ThingSpeakClient::send(float dist_cm, SystemState state) {
+bool ThingSpeakClient::send(float dist_cm, float distMax) {
     if (!hasCredentials() || WiFi.status() != WL_CONNECTED) return false;
     if (millis() - _lastSendMs < RATE_LIMIT_MS) return false;
 
     esp_task_wdt_reset();
 
-    int stCode = (state == ATENCAO) ? 1 : (state == RISCO) ? 2 : 0;
+    float altura = constrain(distMax - dist_cm, 0.0f, distMax);
 
     String url = String("https://api.thingspeak.com/update?api_key=") + _apiKey
-        + "&field1=" + String(dist_cm < 0.0f ? 0.0f : dist_cm, 1)
-        + "&field2=" + String(stCode);
+        + "&field1=" + String(altura, 1);
 
     WiFiClientSecure client;
     client.setInsecure();

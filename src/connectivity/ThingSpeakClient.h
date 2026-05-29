@@ -6,7 +6,7 @@ class ThingSpeakClient {
 public:
     void configure(const char* apiKey, const char* channel);
     bool hasCredentials() const;
-    bool send(float dist_cm, SystemState state);
+    bool send(float dist_cm, float distMax);
 
 private:
     char          _apiKey[32]   = "";
