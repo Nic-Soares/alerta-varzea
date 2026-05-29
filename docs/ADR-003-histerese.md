@@ -1,6 +1,6 @@
-# ADR-003 — Histerese nas transicoes de retorno entre estados
+# ADR-003 — Histerese e confirmação dual nas transições de retorno
 
-**Status:** Aceito
+**Status:** Aceito (revisado)
 **Data:** 2025
 **Framework:** Arduino (ESP32)
 
@@ -8,86 +8,122 @@
 
 ## Contexto
 
-A maquina de estados possui quatro estados: STANDBY, NORMAL, ATENCAO e RISCO.
-As transicoes de escalada ocorrem quando a distancia medida cai abaixo de um threshold:
+A máquina de estados possui quatro estados: STANDBY, NORMAL, ATENCAO e RISCO.
+As transições de escalada ocorrem quando a distância medida cai abaixo de um threshold:
 
 ```
 dist < T_CRIT  ->  entra em RISCO
 dist < T_WARN  ->  entra em ATENCAO
 ```
 
-Sem histerese, as transicoes de retorno usariam os mesmos thresholds:
+Sem histerese, as transições de retorno usariam os mesmos thresholds:
 
 ```
 dist > T_CRIT  ->  volta para ATENCAO   (sem histerese)
 dist > T_WARN  ->  volta para NORMAL    (sem histerese)
 ```
 
-### Arquitetura fisica do sistema de medicao
+### Problema original: oscilação na fronteira
 
-O sensor ultrass onico (HC-SR04 na maquete / JSN-SR04T no fisico) fica fixo no
-topo de uma **tubulacao transparente vertical**, apontando para baixo. Dentro dessa
-tubulacao ha uma **boia de suporte dedicada** que flutua na superficie da agua e
-serve de alvo para o sensor. A tubulacao confina a boia de suporte, impedindo
-deslocamento lateral e garantindo que o alvo esteja sempre alinhado com o sensor.
-
-A **boia de nivel** e um sensor separado (GPIO 15) que aciona o IRQ de wake quando
-a agua atinge sua posicao — nao tem relacao com a medicao ultrass onica.
-
-Essa arquitetura confinada reduz significativamente a oscilacao do alvo comparado
-a medicao direta em agua aberta. Ainda assim, vibracao da agua dentro do tubo e
-resolucao do sensor (~1-3mm) podem causar leituras alternando entre
-`dist < threshold` e `dist > threshold` na fronteira, causando:
+O sensor ultrassônico (HC-SR04 na maquete / JSN-SR04T no físico) pode oscilar
+±0.5–1cm na fronteira do threshold, causando:
 - Flickering entre estados (LED piscando sem sentido).
-- Multiplos alertas Telegram em sequencia ultrapassando o cooldown.
-- Acionamento e desacionamento repetido da sirene — inaceitavel.
+- Múltiplos alertas Telegram em sequência.
+- Acionamento e desacionamento repetido da sirene — inaceitável.
+
+### Problema secundário identificado em testes: boia desativa antes do sensor confirmar retorno
+
+A boia física desativa em torno de ~16cm de distância do sensor (ponto de acionamento
+físico da boia). O threshold de ATENÇÃO (`T_WARN`) é 17cm. Isso cria uma janela de
+~1cm onde:
+
+- A boia já desativou (água recuou abaixo de ~16cm)
+- O sensor ainda lê entre 16–17cm (dentro da zona de ATENÇÃO)
+
+Sem tratamento, a saída dessa zona exigiria o sensor atingir 17.5cm (T_WARN + HYST),
+enquanto a boia já confirmou que a água recuou. Isso cria situação onde o sistema
+permanece em ATENÇÃO mesmo com ambos os sensores indicando recessão.
+
+Adicionalmente, se a boia desativa enquanto o sensor ainda indica ATENÇÃO e o nível
+está claramente na zona de perigo (bem abaixo de T_WARN - HYST), isso é detectado
+como falha de boia (transição B→C), não como saída normal.
 
 ---
 
-## Decisao
+## Decisão
 
-Implementar **histerese simetrica** nas transicoes de retorno. O retorno a um estado
-inferior exige que a distancia supere o threshold mais uma margem H (configuravel via
-`Preferences`, chave `HYST`, padrao 3cm):
+Implementar **histerese assimétrica com confirmação dual** nas transições de retorno:
+
+### RISCO → ATENCAO (apenas sensor)
 
 ```
-Escalada:  dist < T_CRIT             ->  RISCO
-Retorno:   dist > T_CRIT + H         ->  ATENCAO
-
-Escalada:  dist < T_WARN             ->  ATENCAO
-Retorno:   dist > T_WARN + H         ->  NORMAL
+Escalada:  dist < T_CRIT              ->  RISCO
+Retorno:   dist > T_CRIT + HYST       ->  ATENCAO
 ```
 
-Exemplo com T_WARN=19cm, T_CRIT=7cm, H=3cm:
+### ATENCAO → NORMAL (sensor sozinho OU boia+sensor)
 
-| Evento | Distancia | Transicao |
-|--------|:---------:|-----------|
-| Nivel sobe | 18 cm | NORMAL -> ATENCAO |
-| Nivel oscila | 20 cm | permanece ATENCAO (< 22 = T_WARN + H) |
-| Nivel cai | 23 cm | ATENCAO -> NORMAL |
+```
+Escalada:   dist < T_WARN                              ->  ATENCAO
 
-Implementado na classe `StateMachine::update()` como switch sobre o estado atual,
-sem dependencia de hardware ou framework.
+Retorno 1:  dist >= T_WARN + HYST                      ->  NORMAL  (sensor confirma sozinho)
+Retorno 2:  !boiaAtiva && dist >= T_WARN - HYST        ->  NORMAL  (boia+sensor confirmam recessão)
+```
+
+O Retorno 2 captura o cenário físico de recessão gradual: a boia desativa quando a
+água recua abaixo de seu ponto de acionamento (~16cm) e o sensor confirma que o nível
+está na zona de fronteira (entre T_WARN - HYST e T_WARN). Ambos os sensores concordam
+que a água está recuando — a transição é aceita sem exigir que o sensor alcance T_WARN + HYST.
+
+**Invariante de segurança:** O Retorno 2 só se aplica quando `boiaOkFlg = true` (boia
+considerada confiável). No Caminho C (boia suspeita), `boiaAtiva = true` é passado
+artificialmente para a StateMachine, neutralizando o Retorno 2. Apenas o Retorno 1 se aplica.
+
+### Valores calibrados (maquete HC-SR04, distMax=25cm)
+
+| Parâmetro | Valor | Observação |
+|-----------|:-----:|------------|
+| `T_WARN` | 17.0 cm | 1cm acima do ponto de acionamento da boia (~16cm) |
+| `T_CRIT` | 11.0 cm | ~14cm de água na maquete |
+| `HYST` | 0.5 cm | Saída boia+sensor ≥ 16.5cm; sensor sozinho ≥ 17.5cm |
 
 ---
 
-## Consequencias
+## Implementação
+
+```cpp
+// StateMachine::update(float dist_cm, bool boiaAtiva)
+case ATENCAO:
+    if (dist_cm < _tCrit) {
+        next = RISCO;
+    } else if (dist_cm >= _tWarn + _hyst) {
+        next = NORMAL;  // sensor sozinho confirma retorno
+    } else if (!boiaAtiva && dist_cm >= _tWarn - _hyst) {
+        next = NORMAL;  // boia + sensor confirmam água recuando na zona de transição
+    }
+    break;
+```
+
+O parâmetro `boiaAtiva` é `true` quando `boiaOkFlg = false` (Caminho C), efetivamente
+desabilitando o Retorno 2 e fazendo o sensor operar como árbitro exclusivo.
+
+---
+
+## Consequências
 
 **Positivas:**
-- Elimina flickering causado por vibracao da agua dentro da tubulacao.
-- Evita multiplos alertas Telegram desnecessarios na fronteira do threshold.
-- Sirene nao liga e desliga repetidamente.
-- H ajustavel via `Preferences` sem reflash; pode ser afinado em campo apos calibracao.
+- Elimina flickering causado por oscilação na fronteira.
+- Evita múltiplos alertas Telegram desnecessários.
+- Sirene não liga e desliga repetidamente.
+- Saída natural de ATENÇÃO quando boia e sensor concordam em recessão, sem esperar
+  o sensor alcançar T_WARN + HYST.
+- HYST configurável via `Preferences` sem reflash.
 
 **Negativas / trade-offs:**
-- Cria zona morta de H cm ao redor de cada threshold de retorno. H muito grande
-  atrasa a desescalada mesmo com nivel real caido.
-- Como a boia de suporte fica confinada na tubulacao, a oscilacao e menor do que
-  em agua aberta. O valor padrao de 3cm pode ser conservador — reduzir para 1-2cm
-  se os testes mostrarem oscilacao pequena.
-  (ver coluna `oscilacao_boia_cm` no CSV de calibracao).
+- Zona de transição dupla (16.5cm a 17.5cm) pode parecer complexa; documentada aqui.
+- O Retorno 2 depende da confiabilidade da boia — se a boia for suspeita (Caminho C),
+  o sistema é mais conservador e exige o Retorno 1.
 
-**Invariante de seguranca:**
-A histerese se aplica **somente** nas transicoes de retorno (desescalada).
-Transicoes de escalada sao imediatas ao cruzar o threshold, sem margem.
-Seguranca em caso de enchente exige resposta rapida na subida.
+**Invariante de segurança:**
+A histerese se aplica **somente** nas transições de retorno (desescalada).
+Transições de escalada são imediatas ao cruzar o threshold, sem margem.

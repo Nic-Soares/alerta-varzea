@@ -50,7 +50,7 @@ Divididos em dois grupos — ver `spec-blynk-dashboard.md` para detalhes complet
 ### Janela deslizante para calculo de taxa
 
 ```cpp
-#define JANELA_LEITURAS     12    // 12 x 500ms = 6s de historico
+#define JANELA_LEITURAS     12    // 12 x 5000ms = 60s de historico (CYCLE_INTERVAL=5s)
 #define TAXA_ESTAVEL_CM_MIN 0.5f  // abaixo disso = estabilizado
 #define LEITURAS_ESTAVEL    5     // ciclos consecutivos estaveis
 
