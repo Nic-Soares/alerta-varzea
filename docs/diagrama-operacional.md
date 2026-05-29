@@ -26,9 +26,9 @@ flowchart TD
     health check periodico"] --> N07
 
     N06["N06 - Confirmar Boia
-    Debounce software
-    digitalRead confirma"] -->|"sim"| N09
-    N06 -->|"nao (alarme falso)"| N03
+    delay(debounceMs) + digitalRead
+    confirma nivel LOW"] -->|"sim"| N09
+    N06 -->|"nao (ruido)"| N03
 
     N07["N07 - Health Check (timer)
     Conecta WiFi, drena fila TG
@@ -46,18 +46,19 @@ flowchart TD
     Notifica Telegram e Blynk"] --> N03
 
     N09{"N09 - WiFi OK?
-    WiFi.begin uma vez
-    for loop ate 3 retries (15s max)"} -->|"sim"| N10
+    WiFi.begin, 3 tentativas x 5s
+    reconnect nao-bloqueante no loop"} -->|"sim"| N10
     N09 -->|"nao"| N11
 
-    N10["N10 - MONITORANDO com WiFi
-    Actuators: AZL fixo (WiFi OK)
-    Telegram: sistema ativo
-    ThingSpeak/Blynk: NORMAL inicial"] --> N12
+    N10["N10 - Entrada no Monitoramento
+    LED amarelo fixo imediatamente
+    sm.configure(thresholds)
+    sem Telegram na entrada"] --> N12
 
-    N11["N11 - MODO LOCAL
-    Actuators: AZL piscando
-    AlertQueue em RAM (via retry timer)"] --> N12
+    N11["N11 - Modo Local (wifiOk=false)
+    Mesmo fluxo que N10
+    AlertQueue em RAM; reconexao nao-bloqueante
+    drain automatico ao reconectar"] --> N12
 
     N12["N12 - Leitura ultrassonico
     5 medicoes por ciclo (max 10)
@@ -106,13 +107,16 @@ flowchart TD
     LED vermelho (VRM) + Rele (Sirene)
     Blynk / ThingSpeak atualizados"] --> N17
 
-    N17{"N17 - Boia ainda ativa?
-    digitalRead GPIO_BOIA final de ciclo"} -->|"sim"| N12
-    N17 -->|"nao"| N18
+    N17{"N17 - Condicao de saida?
+    Cam. B: boia inativa + NORMAL
+    Cam. C: boiaOk=false + NORMAL
+    Cam. D: sensorOk=false + boia inativa"} -->|"nao"| N12
+    N17 -->|"sim"| N18
     
     N18["N18 - Encerrar Monitoramento
-    MsgTelegram: Monitoramento encerrado
-    Painel Blynk e ThingSpeak para NORMAL"] --> N03
+    MsgTelegram contextualizada
+    Blynk: STANDBY | ThingSpeak: NORMAL
+    SleepManager: sleepIntervalSec"] --> N03
 
     classDef neu  fill:#F1EFE8,stroke:#888780,color:#2C2C2A
     classDef teal fill:#E1F5EE,stroke:#0F6E56,color:#04342C

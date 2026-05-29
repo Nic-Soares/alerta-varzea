@@ -27,7 +27,6 @@ painel operacional (Blynk) e historico (ThingSpeak).
 ```
 flood-monitor/
 ├── platformio.ini
-├── sdkconfig.esp32doit-devkit-v1
 ├── src/
 │   ├── main.cpp
 │   ├── config/Config.h
@@ -36,20 +35,19 @@ flood-monitor/
 │   │   ├── Sensors.h / .cpp
 │   │   └── Actuators.h / .cpp
 │   ├── connectivity/
-│   │   ├── WiFiManager.h / .cpp
 │   │   ├── AlertQueue.h / .cpp
 │   │   ├── TelegramClient.h / .cpp
 │   │   ├── BlynkClient.h / .cpp
 │   │   └── ThingSpeakClient.h / .cpp
-│   └── power/
-│       ├── SleepManager.h / .cpp
-│       └── HealthCheck.h / .cpp
+│   ├── power/
+│   │   ├── SleepManager.h / .cpp
+│   │   └── HealthCheck.h / .cpp
+│   └── isolated/
+│       └── ultrassonico_isolado.cpp
 ├── test/
-│   ├── test_state_machine/
-│   ├── test_alert_queue/
-│   └── test_sensors/
-├── docs/
-└── calibracao/
+├── wokwi/
+│   └── 01 a 06 — simulacoes de referencia
+└── docs/
 ```
 
 ---
@@ -57,16 +55,15 @@ flood-monitor/
 ## Tabela de pinos — ESP32 DevKit V1
 
 > GPIO 0, 2 sao strapping pins — evitar. GPIO 6-11 sao reservados para flash SPI.
-> GPIO 12 e strapping pin mas esta em uso para LED amarelo — manter LOW na inicializacao.
 
 | GPIO | Componente | Funcao | Modo | Pull | Observacao |
 |------|-----------|--------|------|------|------------|
 | 22 | HC-SR04 / JSN-SR04T — Trigger | Disparo do pulso ultrass onico | OUTPUT | — | Pulso de 10 us via `digitalWrite` |
 | 23 | HC-SR04 / JSN-SR04T — Echo | Retorno do eco | INPUT | — | Leitura via `pulseIn()` |
-| 25 | Sensor boia | Deteccao de nivel | INPUT | PULLUP interno | LOW = boia ativa; configurado com `INPUT_PULLUP` |
-| 14 | LED verde | Estado NORMAL | OUTPUT | — | Resistor 330 ohm em serie |
-| 12 | LED amarelo | Estado ATENCAO | OUTPUT | — | Resistor 330 ohm em serie; strapping pin — garantir LOW no boot |
-| 13 | LED vermelho + Modulo rele | Estado RISCO + Acionamento da sirene | OUTPUT | — | Compartilham pino via protoboard — ligam e desligam juntos em RISCO |
+| 15 | Sensor boia | Deteccao de nivel | INPUT | PULLUP interno | LOW = boia ativa; configurado com `INPUT_PULLUP`; RTC GPIO — suporta `ext0` wake |
+| 4  | LED verde | Estado NORMAL | OUTPUT | — | Resistor 330 ohm em serie |
+| 5  | LED amarelo | Estado ATENCAO | OUTPUT | — | Resistor 330 ohm em serie |
+| 18 | LED vermelho + Modulo rele | Estado RISCO + Acionamento da sirene | OUTPUT | — | Compartilham pino via protoboard — ligam e desligam juntos em RISCO |
 | 26 | LED azul | Status do sistema | OUTPUT | — | Resistor 330 ohm em serie |
 
 ---
@@ -77,22 +74,25 @@ flood-monitor/
 > Valores marcados `[a definir]` devem ser preenchidos apos calibracao fisica
 > (ver `calibracao/registro-calibracao.csv`).
 
-| Chave | Descricao | Padrao | Unidade | Como calibrar |
-|-------|-----------|:------:|---------|---------------|
-| `T_WARN` | Distancia que ativa ATENCAO | `19` | cm | Linha dist_T_WARN_cm do CSV de calibracao |
-| `T_CRIT` | Distancia que ativa RISCO | `7` | cm | Linha dist_T_CRIT_cm do CSV de calibracao |
+| Chave NVS | Descricao | Padrao | Unidade | Observacao |
+|-----------|-----------|:------:|---------|------------|
+| `T_WARN` | Distancia que ativa ATENCAO | `19` | cm | Calibrado com HC-SR04 — recalibrar com JSN-SR04T |
+| `T_CRIT` | Distancia que ativa RISCO | `7` | cm | Calibrado com HC-SR04 — recalibrar com JSN-SR04T |
 | `HYST` | Histerese nas transicoes de retorno | `3` | cm | Aumentar se houver oscilacao na fronteira |
 | `DEBOUNCE_MS` | Debounce do sensor boia | `200` | ms | Aumentar para 500ms se houver falsas leituras |
-| `HC_INTERVAL` | Intervalo do health check periodico | `300` | s | Reduzir para 60s em ambiente de alto risco |
-| `ALERT_CD` | Cooldown minimo entre alertas Telegram | `60` | s | Minimo absoluto: sem rate limit agressivo no Telegram |
-| `SLEEP_INTERVAL` | Intervalo de deep sleep sem boia | `30` | s | Balancear resposta x consumo |
-| `BLYNK_TOKEN` | Auth token do projeto Blynk | `[a definir]` | — | Obtido no app Blynk ao criar o projeto |
-| `TS_API_KEY` | Write API key do ThingSpeak | `[a definir]` | — | Aba API Keys do canal |
-| `TS_CHANNEL` | ID do canal ThingSpeak | `[a definir]` | — | Numero na URL do canal |
-| `TG_TOKEN` | Token do bot Telegram | `[a definir]` | — | Obtido via @BotFather |
-| `TG_CHAT_ID` | Chat ID do destinatario | `[a definir]` | — | Obtido via `getUpdates` apos enviar mensagem ao bot |
-| `WIFI_SSID` | Nome da rede WiFi | `[a definir]` | — | Rede 2.4GHz (ESP32 nao suporta 5GHz) |
-| `WIFI_PASS` | Senha da rede WiFi | `[a definir]` | — | Nunca hardcoded no codigo-fonte |
+| `HC_INTERVAL` | Intervalo do health check periodico (timer wake) | `60` | s | Reduzir para 30s em ambiente de alto risco |
+| `ALERT_CD` | Cooldown minimo entre alertas Telegram | `60` | s | Cooldown para alertas periodicos em ATENCAO e RISCO |
+| `SLEEP_INT` | Deep sleep apos encerrar monitoramento / boia inativa | `30` | s | Balancear tempo de resposta vs consumo |
+| `FALHA_MAX` | Ciclos invalidos consecutivos ate reportar falha do sensor | `3` | ciclos | Aumentar se sensor for ruidoso |
+| `LEIT_CICLO` | Medicoes por ciclo (N12) | `5` | — | Max 10; mais medicoes = mais latencia |
+| `LEIT_MIN` | Minimo de leituras validas para aceitar o ciclo | `3` | — | Deve ser <= LEIT_CICLO |
+| `TG_TOKEN` | Token do bot Telegram | hardcoded default | — | Substituir para producao |
+| `TG_CHAT_ID` | Chat ID do destinatario | hardcoded default | — | Obtido via `getUpdates` |
+| `BLYNK_TOKEN` | Auth token do projeto Blynk | hardcoded default | — | Obtido no app Blynk |
+| `TS_API_KEY` | Write API key do ThingSpeak | hardcoded default | — | Aba API Keys do canal |
+| `TS_CHANNEL` | ID do canal ThingSpeak | hardcoded default | — | Numero na URL do canal |
+| `WIFI_SSID` | Nome da rede WiFi | hardcoded default | — | Rede 2.4GHz (ESP32 nao suporta 5GHz) |
+| `WIFI_PASS` | Senha da rede WiFi | hardcoded default | — | Substituir antes de gravar em campo |
 
 ---
 

@@ -34,16 +34,21 @@ O painel cobre duas areas: **nivel da agua** e **saude do sistema**.
 | `V2` | Label | texto do estado | "NORMAL" / "ATENCAO" / "RISCO" |
 | `V3` | Label | taxa cm/min | "Taxa: +2.3 cm/min" ou "Taxa: -1.1 cm/min" |
 | `V4` | Label | projecao | "Risco em ~8 min" ou "Estavel" ou "Baixando" |
-| `V5` | Label | timestamp | "Ultima leitura: 14:32:07" |
+| `V5` | Label | uptime | "Xs" onde X = millis()/1000 desde o boot |
 | `V6` | LED | WiFi OK | Verde=conectado, Vermelho=offline |
 | `V7` | LED | boia OK | Verde=OK, Vermelho=falha detectada |
 | `V8` | LED | sensor OK | Verde=OK, Vermelho=falha detectada |
 
 ### Atualizacao dos pinos
 
-- `V0`, `V2`, `V3`, `V4`, `V5`: a cada ciclo de leitura valida (~500ms)
-- `V1`: apenas em mudanca de estado
-- `V6`, `V7`, `V8`: apenas quando o status mudar (evitar eventos desnecessarios)
+Todos os pinos V0-V8 sao atualizados juntos via `BlynkClient::updateAll()`:
+
+- **Em transicao de estado** (`handleTransicao()`): imediatamente, sem gate de tempo.
+- **Em monitoramento continuo** (`monitoringCycle()`): rate-limitado a 1 req/10s
+  (`lastBlynkMs`). Plano gratuito Blynk suporta ~1 req/s; 10s e margem segura para
+  multiplas atualizacoes por ciclo (sensor + status flags).
+- **V6, V7, V8** (flags de saude): atualizados junto com os demais em cada chamada
+  `updateAll()` — nao ha gate separado para mudancas de status.
 
 ---
 

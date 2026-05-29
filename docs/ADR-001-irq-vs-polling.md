@@ -43,7 +43,7 @@ attachInterrupt(digitalPinToInterrupt(GPIO_BOIA), onBoiaISR, CHANGE);
 ```
 
 O polling por timer e mantido **apenas** para o health check periodico, com intervalo
-configuravel via `Preferences` (chave `HC_INTERVAL`, padrao 300s).
+configuravel via `Preferences` (chave `HC_INTERVAL`, padrao 60s).
 
 ---
 

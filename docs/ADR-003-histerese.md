@@ -31,7 +31,7 @@ tubulacao ha uma **boia de suporte dedicada** que flutua na superficie da agua e
 serve de alvo para o sensor. A tubulacao confina a boia de suporte, impedindo
 deslocamento lateral e garantindo que o alvo esteja sempre alinhado com o sensor.
 
-A **boia de nivel** e um sensor separado (GPIO 13) que aciona o IRQ de wake quando
+A **boia de nivel** e um sensor separado (GPIO 15) que aciona o IRQ de wake quando
 a agua atinge sua posicao — nao tem relacao com a medicao ultrass onica.
 
 Essa arquitetura confinada reduz significativamente a oscilacao do alvo comparado

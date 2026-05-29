@@ -20,19 +20,22 @@ informacao que precisa sobreviver e lida das `Preferences` (NVS).
 
 Executado na funcao `setup()`. Sequencia:
 
-1. `Serial.begin(115200)` — canal de diagnostico durante desenvolvimento.
-2. `Preferences.begin("flood-cfg", true)` — abre namespace NVS em modo leitura
-   e carrega todos os thresholds e credenciais. Se uma chave nao existir, o firmware
-   usa o valor `#define DEFAULT_*` definido em `Config.h`.
-3. `esp_task_wdt_add(NULL)` — registra a `loopTask` no WDT ja inicializado pelo
-   framework Arduino. Nao chamar `esp_task_wdt_init()` novamente — ja foi feito
-   internamente.
-4. `pinMode` para todos os GPIOs de sensores e atuadores.
-5. `digitalWrite(GPIO_TRIG, LOW)` — garante estado inicial do sensor.
-6. `attachInterrupt(digitalPinToInterrupt(GPIO_BOIA), onBoiaISR, CHANGE)` — registra
-   a ISR da boia para detectar tanto ativacao quanto desativacao.
-7. Instancia os objetos de conectividade (`TelegramClient`, `BlynkClient`,
-   `ThingSpeakClient`, `WiFiManager`, `AlertQueue`).
+1. `pinMode(GPIO_LED_AML, OUTPUT)` + `digitalWrite(GPIO_LED_AML, LOW)` — GPIO 5 (LED
+   amarelo) configurado antes de qualquer outra operacao para evitar nivel flutuante.
+2. `Serial.begin(115200)` — canal de diagnostico.
+3. `Actuators::init()` e `Sensors::init()` — configura todos os GPIOs de atuadores e
+   sensores, garante estado inicial (todos LEDs LOW, TRIG LOW).
+4. `loadConfig()` — abre namespace NVS `flood-cfg`, verifica `schema` (v6). Se a
+   versao for diferente, regrava todos os defaults (incluindo credenciais hardcoded em
+   `Config.h`). Carrega todos os campos de `PersistedConfig` do NVS.
+5. Incrementa `bootCount` e persiste via `saveCounters()`.
+6. `telegram.configure()`, `blynk.configure()`, `thingspeak.configure()` — inicializa
+   clientes de conectividade com credenciais carregadas do NVS.
+7. `esp_task_wdt_add(NULL)` — registra a task corrente no WDT do framework Arduino.
+8. `attachInterrupt(digitalPinToInterrupt(GPIO_BOIA), onBoiaISR, CHANGE)` — ISR
+   marcada `IRAM_ATTR`; apenas seta `boiaFlag=true` e registra `boiaTick=millis()`.
+9. Self-test visual apenas em power-on (`WAKEUP_UNDEFINED`): pisca VRD, VRM, AZL
+   em sequencia (150ms cada). GPIO 5 (LED amarelo) excluido — strapping pin.
 
 ---
 
@@ -59,7 +62,7 @@ O health check (N07) nao e executado nesse caminho — o sistema vai direto para
 ## N05 - Wake por timer periodico
 
 O ESP32 acorda porque o timer configurado via `esp_sleep_enable_timer_wakeup` expirou.
-O intervalo e `HC_INTERVAL` segundos (padrao 300s, configuravel via `Preferences`).
+O intervalo e `HC_INTERVAL` segundos (padrao 60s, configuravel via `Preferences`).
 
 Esse wake nao indica evento fisico. Seu unico proposito e executar o health check (N07)
 para verificar se o sistema continua operacional. Apos o health check com resultado OK,
@@ -67,148 +70,163 @@ o sistema retorna ao deep sleep sem iniciar monitoramento.
 
 ---
 
-## N06 - Debounce
+## N06 - Debounce / Confirmar boia
 
-Filtro por software para eliminar falsas leituras causadas pela oscilacao mecanica da
-boia na superficie da agua. A ISR apenas seta a flag e o timestamp; o debounce e
-avaliado no `loop()`:
+Filtro por software para eliminar falsas leituras da boia. Implementado como:
 
 ```cpp
-if (boiaFlag && (millis() - boiaTick >= debounce_ms)) {
-    boiaFlag = false;
-    bool ativo = (digitalRead(GPIO_BOIA) == LOW);
-    // processa mudanca de estado
+static bool confirmarBoiaAtiva() {
+    delay(cfg.debounceMs);
+    esp_task_wdt_reset();
+    return Sensors::boiaAtiva();  // digitalRead(GPIO_BOIA) == LOW
 }
 ```
 
-Apos `DEBOUNCE_MS` (padrao 200ms), le o estado atual do pino. Se ainda LOW, ativacao
-e valida. Se voltou para HIGH, trata como ruido e retorna ao sleep. Valor ajustavel
-via `Preferences` sem reflash.
+Aguarda `DEBOUNCE_MS` (padrao 200ms) e le o estado atual do pino. Se ainda LOW, boia
+confirmada — segue para N09/monitoramento. Se voltou para HIGH, trata como ruido e
+entra em deep sleep com `sleepIntervalSec` (30s). Valor ajustavel via `Preferences`.
 
 ---
 
 ## N07 - Health Check
 
-Rotina executada a cada wake por timer. Implementada em `HealthCheck::run()`:
+Wake por timer — executado em `handleTimerWake()` (`main.cpp`). Sequencia:
 
-1. `esp_task_wdt_reset()` — confirma que o firmware chegou ate aqui sem travar.
-2. `digitalRead(GPIO_BOIA)` — verifica se o GPIO responde.
-3. Dispara pulso de teste no JSN-SR04T e captura a distancia medida.
-4. `WiFi.status()` — tenta reconexao se desconectado (nao critico; sistema opera
-   em modo local se WiFi indisponivel).
+1. Incrementa `healthCount` e persiste no NVS.
+2. `connectWifi()` (bloqueante, 3 tentativas x 5s) + drena `AlertQueue` se conectou.
+3. `HealthCheck::run(cfg, dist)` — mede distancia filtrada e le estado da boia.
 
-**Logica de cruzamento boia x ultrassonico:**
-
-Apos obter a distancia, o health check cruza o valor com o estado da boia:
+Logica de cruzamento em `HealthCheck::run()`:
 
 ```cpp
-float dist = Sensors::medirDistancia();
-bool boiaAtiva = (digitalRead(GPIO_BOIA) == LOW);
-
-if (dist < T_WARN && !boiaAtiva) {
-    // Agua subiu mas boia nao acionou — falha tecnica da boia
-    // Vai para N08 com mensagem de falha de sensor
-    return HEALTH_BOIA_FALHA;
-}
-if (dist < T_WARN && boiaAtiva) {
-    // Boia ativa mas IRQ nao foi detectado — possivel miss de interrupcao
-    // Inicia monitoramento como se fosse wake por IRQ
-    return HEALTH_MONITORAR;
-}
-// dist > T_WARN — nivel normal, voltar ao deep sleep
+if (distOut < 0.0f)             return HEALTH_SENSOR_FALHA;  // sem leitura valida
+if (dist < T_WARN && !boia)     return HEALTH_BOIA_FALHA;    // agua subiu, boia nao acionou
+if (dist < T_WARN &&  boia)     return HEALTH_MONITORAR;     // boia ativa, IRQ foi perdido
 return HEALTH_OK;
 ```
 
-Resultado `HEALTH_BOIA_FALHA` ou falha de hardware leva para N08.
-Resultado `HEALTH_MONITORAR` leva para N09 (inicia monitoramento completo).
-Resultado `HEALTH_OK` retorna para N03 (deep sleep).
+| Resultado | Acao em `handleTimerWake()` |
+|-----------|----------------------------|
+| `HEALTH_OK` | LED verde + LED azul breve; atualiza Blynk/ThingSpeak; entra em deep sleep |
+| `HEALTH_SENSOR_FALHA` | Envia alerta Telegram; 3 piscadas longas no LED azul; entra em deep sleep |
+| `HEALTH_BOIA_FALHA` | Seta `boiaOkFlg=false`; alerta Telegram; atualiza Blynk; **cai no monitoramento** (nao dorme) |
+| `HEALTH_MONITORAR` | Boia estava ativa — confirma boia via N06; inicia monitoramento |
+
+Para `HEALTH_BOIA_FALHA` o sistema inicia monitoramento usando o sensor ultrass onico
+como arbitro, sem exigir confirmacao da boia (suspeita).
 
 ---
 
-## N08 - Falha de sistema
+## N08a — Health: Falha de Boia
 
-Estado de alerta de infraestrutura, distinto dos estados de nivel de agua. Indica que
-algo no proprio sistema nao esta funcionando. Cobre tres casos:
+Detectado em `handleTimerWake()` quando `HealthCheck::run()` retorna `HEALTH_BOIA_FALHA`
+(dist < T_WARN, boia inativa no timer wake). Indica que a agua subiu o suficiente para
+cruzar T_WARN mas a boia nao acionou o IRQ — boia presa, desconectada ou com defeito.
 
-**Falha de hardware geral** (WDT, GPIO nao responde, etc.):
-- LED azul pisca rapidamente (100ms on/off).
-- Log Serial com descricao da falha.
-- Se WiFi disponivel: alerta Telegram generico de falha de sistema.
-
-**Falha tecnica da boia** (health check detecta dist < T_WARN mas boia inativa):
-- Agua subiu o suficiente para cruzar T_WARN mas a boia nao acionou o IRQ —
-  boia presa, desconectada ou com defeito mecanico/eletrico.
-- LED azul pisca rapidamente.
-- Log Serial: `"FALHA BOIA: dist=%dcm, boia inativa"`.
-- Alerta Telegram: `"⚠️ AVISO TECNICO: Nivel em %dcm mas sensor boia nao acionou. Verificar boia."`.
-- Importante: o nivel pode ser critico — a mensagem deixa claro que ha risco real
-  mesmo sendo uma falha de sensor.
-
-**Falha tecnica do sensor ultrassonico** (boia ativa mas sensor retorna leituras invalidas):
-- Boia acionou o IRQ — ha agua. Mas o JSN-SR04T nao consegue medir a distancia
-  de forma confiavel apos `SENSOR_FALHA_MAX` ciclos consecutivos invalidos.
-- Os alertas fisicos permanecem **totalmente ativos**: LED amarelo ON (boia garante
-  que ha agua), sirene se ja estava ativa.
-- LED azul pisca rapidamente em adicao ao LED de estado — indica problema tecnico.
-- Log Serial: `"FALHA SENSOR: %d leituras invalidas consecutivas, boia ativa"`.
-- Alerta Telegram: `"⚠️ AVISO TECNICO: Sensor ultrass. sem leitura valida. Boia ativa — ha agua. Verificar sensor."`.
-- Sistema NAO entra em deep sleep enquanto boia estiver ativa — continua tentando
-  medir a cada ciclo. Se uma leitura valida retornar, zera o contador e retoma
-  operacao normal.
-
-Em todos os casos, se o problema for persistente e a boia desativar, retorna para N03.
+Acoes:
+- Seta `boiaOkFlg = false` globalmente.
+- Alerta Telegram: `"⚠️ AVISO TECNICO: Nivel em Xcm mas sensor boia nao acionou. Verificar boia."`
+- Atualiza Blynk (`updateAll(ATENCAO, dist, 0, 0, wifiOk, false, true)`) e ThingSpeak.
+- **Nao entra em deep sleep** — inicia monitoramento usando o sensor ultrass onico como
+  arbitro, ignorando a boia (suspeita).
 
 ---
 
-## N09 - Verificacao WiFi com retry
+## N08b — Health: Falha de Sensor
 
-Ponto de decisao apos wake por IRQ da boia. Tenta estabelecer conexao WiFi antes
-de iniciar o monitoramento.
+Detectado em `handleTimerWake()` quando `HealthCheck::run()` retorna `HEALTH_SENSOR_FALHA`
+(sensor nao retornou leitura valida durante o health check).
+
+Acoes:
+- Envia alerta Telegram de falha tecnica do sensor.
+- Atualiza Blynk com estado STANDBY.
+- 3 piscadas longas no LED azul (300ms ON / 200ms OFF).
+- Entra em deep sleep (`hcIntervalSec`). `sensorOkFlg` global NAO alterado — RAM
+  sera resetada pelo deep sleep de qualquer forma.
+
+---
+
+## N08c — Loop: Falha de Sensor
+
+Detectado em `monitoringCycle()` durante monitoramento ativo quando
+`Sensors::getFalhasConsecutivas() >= sensorFalhaMax` (padrao 3 ciclos invalidos
+consecutivos com boia ativa).
+
+Duas sub-situacoes:
+
+**Ciclos invalidos (`dist < 0`):**
+- Seta `sensorOkFlg = false` (apenas na transicao OK → FALHA).
+- Alerta Telegram: sensor sem leitura valida, boia confirma agua.
+- Atualiza Blynk com `sensorOk=false`.
+- Alertas fisicos permanecem ativos (boia confirma presenca de agua).
+- LED azul muda para padrao "3 piscadas rapidas" via `maintainBlueLed()`.
+- Sistema continua tentando medir a cada ciclo (nao dorme).
+- Ao recuperar leitura valida: seta `sensorOkFlg = true`, envia aviso de falha
+  intermitente, retoma monitoramento normal.
+
+**Boia ativa mas dist >= T_WARN (Caminho D):**
+- Detectado apenas no estado STANDBY (antes da primeira escalada).
+- Indica que sensor reporta zona normal mas boia esta ativa — sensor suspeito.
+- Seta `sensorOkFlg = false`, ativa LED amarelo, alerta Telegram.
+- Interrupcao do ciclo: StateMachine nao avanca enquanto sensor for suspeito.
+- Loop periodico envia alerta a cada `alertCdSec` enquanto modo degradado persistir.
+
+Em ambos os casos, N17 avalia saida com logica de Caminho D (apenas boia comanda saida).
+
+---
+
+## N09 - Verificacao WiFi
+
+Ponto de decisao na entrada do monitoramento (wake por IRQ ou health check que detectou
+HEALTH_MONITORAR). Tenta conexao WiFi via `connectWifi()`:
 
 ```cpp
+WiFi.mode(WIFI_STA);
 WiFi.begin(ssid, pass);
-int tentativas = 0;
-while (WiFi.status() != WL_CONNECTED && tentativas < 3) {
-    delay(5000);
-    esp_task_wdt_reset();
-    tentativas++;
-    if (tentativas < 3) WiFi.reconnect();
+for (uint8_t attempt = 1; attempt <= 3; attempt++) {
+    // aguarda ate 5s por tentativa, piscando LED azul, chamando esp_task_wdt_reset()
+    if (WL_CONNECTED) { wifiOk = true; return true; }
+    if (attempt < 3) WiFi.reconnect();
 }
-bool wifiOK = (WiFi.status() == WL_CONNECTED);
+wifiOk = false;  // modo local
 ```
 
-Apos 3 falhas: `wifiOK = false`, segue para N11 (modo local). O `esp_task_wdt_reset()`
-deve ser chamado durante os `delay(5000)` para evitar reboot do WDT.
+3 tentativas x 5s = 15s maximos. Se conectar, drena `AlertQueue` antes de iniciar
+monitoramento. Se nao conectar, segue em modo local (LEDs e sirene funcionam normalmente).
+
+Reconexao nao bloqueante durante o monitoramento: `tryReconnectWifi()` e chamada a
+cada iteracao do `loop()`, com gate de 30s entre tentativas e timeout de 10s por
+tentativa. Ao reconectar, drena a fila automaticamente.
 
 ---
 
-## N10 - MONITORANDO com WiFi
+## N10 - Entrada no monitoramento
 
-Estado inicial de monitoramento com conectividade disponivel. Executado uma vez
-ao entrar no estado:
+Executado uma unica vez em `iniciarMonitoramento()` independente de WiFi disponivel:
 
-- LED verde ON, LED azul fixo (ambos simultaneos).
-- Envia mensagem Telegram: "Sistema de monitoramento ativo".
-- Atualiza Blynk: LED virtual verde, campo de estado "NORMAL", gauge em zero.
-- Inicializa estado da `StateMachine` como NORMAL.
-
-Apos as acoes de entrada, o loop de leitura do ultrassonico (N12) comeca.
+- `sm.configure(tWarn, tCrit, hyst)` — configura thresholds da StateMachine.
+- `Actuators::setEstado(ATENCAO)` — acende LED amarelo imediatamente (spec: Caminhos
+  B, C e D exigem LED amarelo fixo ao entrar no monitoramento, antes da primeira leitura).
+- Inicializa timers internos (`lastAlertMs`, `lastHealthMs`, `lastCycleMs`, etc.).
+- **Nao envia mensagem Telegram** de "monitoramento iniciado" — a primeira transicao
+  de estado (STANDBY → ATENCAO ou RISCO) ja notifica com o nivel real, evitando
+  mensagem duplicada.
+- Blynk e ThingSpeak sao atualizados apenas na primeira transicao real via
+  `handleTransicao()`.
 
 ---
 
 ## N11 - Modo local
 
-Monitoramento ativo sem WiFi. Alertas fisicos funcionam integralmente.
+Monitoramento ativo sem WiFi disponivel. Nao e um no separado — e o mesmo fluxo de
+monitoramento com `wifiOk=false`.
 
 O que funciona: leitura do ultrassonico, todos os LEDs, sirene via rele, log Serial.
-O que nao funciona: Telegram, Blynk, ThingSpeak.
+O que nao funciona: envio imediato ao Telegram, Blynk, ThingSpeak.
 
-Alertas que normalmente iriam ao Telegram sao enfileirados em `AlertQueue` (fila
-circular em RAM, max 20 entradas via `ALERT_QUEUE_MAX_SIZE`). Quando WiFi reconectar
-(verificado a cada `HC_INTERVAL` pelo health check em background), a fila e drenada
-para o Telegram com intervalo de 1s entre mensagens.
-
-LED azul pisca rapidamente para sinalizar modo local ao operador presencialmente.
+Alertas sao enfileirados em `AlertQueue` (fila circular em RAM, max 20 entradas).
+Ao reconectar, `drainQueue()` envia os alertas pendentes com prefixo `[T+Xs]`
+indicando quando o evento ocorreu, com 1s entre mensagens (WDT reset a cada envio).
 
 ---
 
@@ -402,15 +420,39 @@ Mensagens Telegram de retorno sao disparadas na transicao de saida, nao aqui.
 
 ---
 
-## N17 - Verificacao de boia ativa
+## N17 - Verificacao de condicao de saida
 
-Ao final de cada ciclo de leitura, verifica `digitalRead(GPIO_BOIA) == LOW`:
+Avaliado ao final de cada iteracao do `loop()`. A logica depende do modo de operacao:
 
-- LOW (boia ativa): retorna para N12, novo ciclo de leitura.
-- HIGH (agua baixou): apaga todos os LEDs de nivel, desliga sirene, envia mensagem
-  Telegram "Monitoramento encerrado — nivel normalizado", atualiza Blynk com estado
-  STANDBY, e chama `esp_deep_sleep_start()` via `SleepManager::enterDeepSleep()`.
+**Caminho B (operacao normal — `boiaOkFlg=true`, `sensorOkFlg=true`):**
+- Saida quando: boia inativa E (`sensorOkFlg=false` OU `sm.getState()==NORMAL`).
+- Ou seja: boia desativou e sensor confirma nivel normal (ou sensor nao e confiavel).
 
-A desativacao da boia nao aplica debounce separado. Um falso negativo momentaneo
-apenas faz o sistema entrar em deep sleep e ser reativado pelo IRQ quase imediatamente,
-o que na pratica e equivalente a permanecer ativo.
+**Caminho C (boia suspeita — `boiaOkFlg=false`):**
+- Boia e ignorada. Saida comandada exclusivamente pelo sensor retornando a NORMAL.
+- `sm.getState() == NORMAL` → encerra monitoramento.
+- Enquanto isso, o loop detecta reativacoes da boia e informa que ela continua
+  ignorada (nao muda o comportamento).
+
+**Caminho D (sensor suspeito — `sensorOkFlg=false`, `boiaOkFlg=true`):**
+- Saida quando: boia inativa (sem exigir estado NORMAL do sensor).
+
+Ao detectar saida, chama `encerrarMonitoramento(lastDist)`:
+- Envia mensagem Telegram contextualizada (normal, boia suspeita ou sensor suspeito).
+- Atualiza Blynk com STANDBY e ThingSpeak com NORMAL.
+- `SleepManager::enterDeepSleep(sleepIntervalSec)` — nunca retorna.
+
+---
+
+## N18 - Encerrar monitoramento
+
+Executado por `encerrarMonitoramento()`. Acao unica antes do deep sleep:
+
+1. Seleciona mensagem Telegram conforme contexto:
+   - `!sensorOkFlg && lastDist < 0`: encerrou sem confirmacao de nivel.
+   - Demais casos: `"Monitoramento encerrado — nivel normalizado (Xcm)."`.
+2. `blynk.updateAll(STANDBY, ...)` e `thingspeak.send(lastDist, NORMAL)`.
+3. `SleepManager::enterDeepSleep(sleepIntervalSec)`:
+   - Apaga todos os LEDs.
+   - Configura `ext0` (GPIO_BOIA, nivel LOW) + timer (`sleepIntervalSec` segundos).
+   - Chama `esp_deep_sleep_start()` — nunca retorna.
