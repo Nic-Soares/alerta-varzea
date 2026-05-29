@@ -35,15 +35,30 @@ int BlynkClient::riscoValue(SystemState s) {
     return 100;
 }
 
+static String urlEncode(const String& s) {
+    String out;
+    out.reserve(s.length() * 2);
+    for (char c : s) {
+        if (isAlphaNumeric(c) || c == '-' || c == '_' || c == '.' || c == '~') {
+            out += c;
+        } else {
+            char buf[4];
+            snprintf(buf, sizeof(buf), "%%%02X", (uint8_t)c);
+            out += buf;
+        }
+    }
+    return out;
+}
+
 bool BlynkClient::updateData(float dist_cm, float distMax, float taxa, float projecaoMin) {
     if (!hasCredentials() || WiFi.status() != WL_CONNECTED) return false;
 
     esp_task_wdt_reset();
 
     float altura = constrain(distMax - dist_cm, 0.0f, distMax);
-    String dir   = direcionamentoText(taxa, projecaoMin);
+    String dir   = urlEncode(direcionamentoText(taxa, projecaoMin));
 
-    String url = String("https://blynk.cloud/external/api/update?token=") + _token
+    String url = String("https://blynk.cloud/external/api/batch/update?token=") + _token
         + "&V0=" + String(altura, 1)
         + "&V4=" + dir;
 
@@ -71,7 +86,7 @@ bool BlynkClient::updateStatus(SystemState state, bool boiaOk, bool sensorOk) {
 
     esp_task_wdt_reset();
 
-    String url = String("https://blynk.cloud/external/api/update?token=") + _token
+    String url = String("https://blynk.cloud/external/api/batch/update?token=") + _token
         + "&V2=" + String(riscoValue(state))
         + "&V7=" + String(boiaOk   ? 255 : 0)
         + "&V8=" + String(sensorOk ? 255 : 0);
