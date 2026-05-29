@@ -4,10 +4,10 @@
 // --- Pinout oficial (docs/README.md) ---
 static constexpr uint8_t GPIO_TRIG    = 22;
 static constexpr uint8_t GPIO_ECHO    = 23;
-static constexpr uint8_t GPIO_BOIA    = 25;
-static constexpr uint8_t GPIO_LED_VRD = 14;
-static constexpr uint8_t GPIO_LED_AML = 12;  // strapping pin — LOW obrigatorio no boot
-static constexpr uint8_t GPIO_LED_VRM = 13;  // LED vermelho + rele compartilham pino
+static constexpr uint8_t GPIO_BOIA    = 15;
+static constexpr uint8_t GPIO_LED_VRD = 4;
+static constexpr uint8_t GPIO_LED_AML = 5;
+static constexpr uint8_t GPIO_LED_VRM = 18;  // LED vermelho + rele compartilham pino
 static constexpr uint8_t GPIO_LED_AZL = 26;
 
 // --- Sistema ---

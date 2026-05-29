@@ -37,7 +37,10 @@ static unsigned long lastHealthMs     = 0;
 static unsigned long lastWifiRetry    = 0;
 static unsigned long lastCycleMs      = 0;
 static unsigned long wifiConnectStart = 0;
+static unsigned long lastDmodReportMs = 0;  // Caminho D: cooldown de relatorio periodico
+static unsigned long lastBlynkMs      = 0;  // rate-limit Blynk (max 1 req/10s em steady-state)
 static bool          wifiConnecting   = false;
+static bool          boiaPrevAtiva    = false;  // detecta reativacao da boia no Caminho C
 
 // Declaracoes antecipadas (forward declarations)
 static void drainQueue();
@@ -312,17 +315,31 @@ static String msgFalhaSensor() {
 static void maintainBlueLed() {
     unsigned long now = millis();
     bool on = false;
+    SystemState estado = sm.getState();
 
+    // PRIORIDADE 1: erros tecnicos (padroes fixos por spec)
     if (!sensorOkFlg) {
-        // Erro tecnico sensor: 3 piscadas rapidas repetidas
-        long cycle = now % 1200;
-        on = (cycle < 600) && (cycle % 200 < 100);
+        // 3 piscadas rapidas: 150ms ON/OFF por blink, pausa de 600ms → ciclo 1500ms
+        long cycle = now % 1500;
+        on = (cycle < 900) && (cycle % 300 < 150);
     } else if (!boiaOkFlg) {
-        // Erro tecnico boia: 2 piscadas rapidas repetidas
-        long cycle = now % 1000;
-        on = (cycle < 400) && (cycle % 200 < 100);
+        // 2 piscadas rapidas: 150ms ON/OFF por blink, pausa de 600ms → ciclo 1200ms
+        long cycle = now % 1200;
+        on = (cycle < 600) && (cycle % 300 < 150);
+    // PRIORIDADE 2: nivel de alerta (informa a gravidade visualmente)
+    } else if (estado == RISCO) {
+        // RISCO: piscada rapida continua — urgente
+        // 300ms ON, 300ms OFF → ciclo 600ms
+        long cycle = now % 600;
+        on = (cycle < 300);
+    } else if (estado == ATENCAO) {
+        // ATENCAO: piscada media — monitoramento ativo
+        // 400ms ON, 800ms OFF → ciclo 1200ms
+        long cycle = now % 1200;
+        on = (cycle < 400);
     } else {
-        // Operacao normal: 1 piscada lenta periodica
+        // NORMAL/STANDBY: 1 piscada lenta periodica — sistema vivo
+        // 500ms ON, 1500ms OFF → ciclo 2000ms
         long cycle = now % 2000;
         on = (cycle < 500);
     }
@@ -339,7 +356,6 @@ static void maintainBlueLed() {
 static void handleTimerWake() {
     cfg.healthCount++;
     saveCounters();
-    Actuators::setAzulFixo(true);
 
     connectWifi();
     if (wifiOk) drainQueue();
@@ -353,60 +369,57 @@ static void handleTimerWake() {
             boiaOkFlg = false;
             sendOrQueue(msgFalhaBoia(dist < 0 ? 0.0f : dist));
             esp_task_wdt_reset();
-            blynk.updateAll(ATENCAO, dist, 0, 0, wifiOk, false, true);
+            blynk.updateAll(ATENCAO, dist < 0 ? 0.0f : dist, 0, 0, wifiOk, false, true);
+            esp_task_wdt_reset();
+            thingspeak.send(dist < 0 ? 0.0f : dist, ATENCAO);
         }
         Serial.println("health: iniciando monitoramento (boia ativa ou falha boia)");
         return;  // cai no fluxo de monitoramento em setup()
     }
 
     if (hr == HEALTH_SENSOR_FALHA) {
-        // Health check: sensor nao retornou leitura valida — boia inativa neste momento.
-        // Mensagem diferente de msgFalhaSensor() que afirma "boia ativa" (contexto de monitoramento).
-        sensorOkFlg = false;
+        // Health check: sensor sem leitura valida, boia inativa.
+        // Nao altera sensorOkFlg global — deep sleep vai resetar RAM de qualquer forma.
         char buf[160];
         snprintf(buf, sizeof(buf),
             "⚠️ AVISO TECNICO: Sensor ultrass. sem leitura valida no health check. Verificar instalacao do sensor.");
         sendOrQueue(buf);
         esp_task_wdt_reset();
         blynk.updateAll(STANDBY, dist, 0, 0, wifiOk, true, false);
+        esp_task_wdt_reset();
     }
 
-    // Padrao de LED diferenciado por resultado do health check:
+    // Padroes de LED ao final do health check.
+    // LED Amarelo NAO aparece aqui: e reservado exclusivamente para monitoramento continuo (ATENCAO).
+    // HEALTH_OK     → LED Verde fixo + LED Sistema 1 piscada lenta
+    // HEALTH_SENSOR → LED Sistema 3 piscadas rapidas (apenas — sem amarelo)
     Actuators::apagaTudo();
     if (hr == HEALTH_OK) {
-        // Caminho A: LED Verde fixo, LED Sistema 1 piscada lenta
+        // Caminho A: LED Verde fixo enquanto notifica canais, LED Sistema 1 piscada
         digitalWrite(GPIO_LED_VRD, HIGH);
         digitalWrite(GPIO_LED_AZL, HIGH);
-        delay(500);
+        delay(300);
         esp_task_wdt_reset();
         digitalWrite(GPIO_LED_AZL, LOW);
-        delay(500);
+        delay(200);
         esp_task_wdt_reset();
-    } else if (hr == HEALTH_BOIA_FALHA) {
-        // Caminho C: LED Amarelo fixo, LED Sistema 2 piscadas rapidas
-        digitalWrite(GPIO_LED_AML, HIGH);
-        for (int i = 0; i < 2; i++) {
-            digitalWrite(GPIO_LED_AZL, HIGH);
-            delay(150);
-            esp_task_wdt_reset();
-            digitalWrite(GPIO_LED_AZL, LOW);
-            delay(150);
-            esp_task_wdt_reset();
-        }
-        delay(300);
+        // Notifica canais com status OK (spec: Caminho A)
+        blynk.updateAll(NORMAL, dist, 0.0f, 0.0f, wifiOk, true, true);
+        esp_task_wdt_reset();
+        thingspeak.send(dist, NORMAL);
         esp_task_wdt_reset();
     } else {
-        // Caminho D: LED Amarelo fixo, LED Sistema 3 piscadas rapidas
-        digitalWrite(GPIO_LED_AML, HIGH);
+        // HEALTH_SENSOR_FALHA: apenas LED Sistema — 3 piscadas longas e visiveis
+        // LED Amarelo permanece APAGADO: nao esta em modo ATENCAO de monitoramento
         for (int i = 0; i < 3; i++) {
             digitalWrite(GPIO_LED_AZL, HIGH);
-            delay(150);
+            delay(300);
             esp_task_wdt_reset();
             digitalWrite(GPIO_LED_AZL, LOW);
-            delay(150);
+            delay(200);
             esp_task_wdt_reset();
         }
-        delay(300);
+        delay(400);
         esp_task_wdt_reset();
     }
 
@@ -427,17 +440,20 @@ static bool confirmarBoiaAtiva() {
 // ============================================================
 static void iniciarMonitoramento() {
     sm.configure(cfg.tWarn, cfg.tCrit, cfg.hyst);
-    Actuators::setEstado(NORMAL);
+    // Spec: ao entrar em monitoramento, LED Amarelo fixo imediatamente (Caminhos B, C e D).
+    // A maquina de estados parte do STANDBY e avanca na primeira leitura do sensor.
+    Actuators::setEstado(ATENCAO);
 
-    sendOrQueue(msgSistemaAtivo());
-    esp_task_wdt_reset();
-    blynk.updateEstado(NORMAL);
-    esp_task_wdt_reset();
-    thingspeak.send(0, NORMAL);
+    // Nao envia "monitoramento iniciado" aqui: a primeira transicao de estado (STANDBY→ATENCAO/RISCO)
+    // ja notifica os canais com o nivel real. Evita mensagem duplicada.
+    // Blynk e ThingSpeak serao atualizados na primeira transicao via handleTransicao().
 
-    lastAlertMs  = millis();
-    lastHealthMs = millis();
-    lastCycleMs  = 0;
+    lastAlertMs      = millis();
+    lastHealthMs     = millis();
+    lastCycleMs      = 0;
+    lastDmodReportMs = 0;
+    lastBlynkMs      = millis();  // forca gap de 10s antes do primeiro update periodico
+    boiaPrevAtiva    = Sensors::boiaAtiva();
 
     Serial.print("monitoramento ativo | wifi=");
     Serial.println(wifiOk ? "sim" : "nao (modo local)");
@@ -447,11 +463,18 @@ static void iniciarMonitoramento() {
 // Encerramento do monitoramento (N17 → boia inativa → N03)
 // ============================================================
 static void encerrarMonitoramento(float lastDist) {
-    sendOrQueue(msgEncerrado(lastDist));
+    // Mensagem de encerramento diferenciada por contexto
+    if (!sensorOkFlg && lastDist < 0.0f) {
+        sendOrQueue("🔚 Monitoramento encerrado — boia desativou. Sensor permaneceu sem leitura valida. Nivel nao confirmado pelo sensor.");
+    } else if (!boiaOkFlg) {
+        sendOrQueue(msgEncerrado(lastDist));  // Caminho C: sensor voltou ao normal
+    } else {
+        sendOrQueue(msgEncerrado(lastDist));  // Caminho B: nivel normalizado
+    }
     esp_task_wdt_reset();
-    blynk.updateEstado(STANDBY);
+    blynk.updateAll(STANDBY, lastDist < 0 ? 0 : lastDist, 0, 0, wifiOk, boiaOkFlg, sensorOkFlg);
     esp_task_wdt_reset();
-    thingspeak.send(lastDist, NORMAL);
+    thingspeak.send(lastDist < 0 ? 0 : lastDist, NORMAL);
     // Usa sleepIntervalSec para retornar ao standby rapidamente apos o evento.
     // O ext0 da boia acorda imediatamente se o nivel subir de novo.
     SleepManager::enterDeepSleep(cfg.sleepIntervalSec);  // never returns
@@ -466,20 +489,27 @@ static void handleTransicao(SystemState prev, SystemState next, float dist, floa
     Serial.print("transicao "); Serial.print(prev); Serial.print(" -> "); Serial.println(next);
 
     Actuators::setEstado(next);
+    float proj = (taxa > 0.0f) ? sm.projetarMinutos(dist, cfg.tCrit, taxa) : -1.0f;
 
     // Mensagens de retorno (desescalada)
     if (next == NORMAL && prev != STANDBY) {
         sendOrQueue(msgRetornoNormal(dist));
         esp_task_wdt_reset();
         lastAlertMs = 0;
-        blynk.updateEstado(NORMAL);
+        blynk.updateAll(NORMAL, dist, taxa, proj, wifiOk, boiaOkFlg, sensorOkFlg);
+        lastBlynkMs = millis();
+        esp_task_wdt_reset();
+        thingspeak.send(dist, NORMAL);
         return;
     }
     if (next == ATENCAO && prev == RISCO) {
         sendOrQueue(msgRetornoAtencao(dist));
         esp_task_wdt_reset();
         lastAlertMs = millis();
-        blynk.updateEstado(ATENCAO);
+        blynk.updateAll(ATENCAO, dist, taxa, proj, wifiOk, boiaOkFlg, sensorOkFlg);
+        lastBlynkMs = millis();
+        esp_task_wdt_reset();
+        thingspeak.send(dist, ATENCAO);
         return;
     }
 
@@ -488,7 +518,8 @@ static void handleTransicao(SystemState prev, SystemState next, float dist, floa
         sendOrQueue(msgAtencaoEntrada(dist, taxa, sm.getJCount()));
         esp_task_wdt_reset();
         lastAlertMs = millis();
-        blynk.updateEstado(ATENCAO);
+        blynk.updateAll(ATENCAO, dist, taxa, proj, wifiOk, boiaOkFlg, sensorOkFlg);
+        lastBlynkMs = millis();
         esp_task_wdt_reset();
         thingspeak.send(dist, ATENCAO);
         return;
@@ -497,7 +528,8 @@ static void handleTransicao(SystemState prev, SystemState next, float dist, floa
         sendOrQueue(msgRiscoEntrada(dist, taxa));
         esp_task_wdt_reset();
         lastAlertMs = millis();
-        blynk.updateEstado(RISCO);
+        blynk.updateAll(RISCO, dist, taxa, proj, wifiOk, boiaOkFlg, sensorOkFlg);
+        lastBlynkMs = millis();
         esp_task_wdt_reset();
         thingspeak.send(dist, RISCO);
         return;
@@ -527,9 +559,10 @@ static void monitoringCycle() {
         return;
     }
 
-    // Leitura valida — recuperacao do sensor ou deteccao do Caminho D
-    if (boiaOkFlg && Sensors::boiaAtiva() && dist >= cfg.tWarn) {
-        // Caminho D: Wake por boia ativa, mas sensor não corresponde (zona normal)
+    // Caminho D: detectado apenas na entrada do monitoramento (estado STANDBY, antes da primeira escalada).
+    // Boia ativa mas sensor reporta zona normal — sensor nao corresponde ao nível da boia.
+    // Guardado por sm.getState()==STANDBY para nao disparar em falsos positivos durante Caminho B.
+    if (boiaOkFlg && Sensors::boiaAtiva() && dist >= cfg.tWarn && sm.getState() == STANDBY) {
         if (sensorOkFlg) {
             sensorOkFlg = false;
             Serial.println("FALHA SENSOR: sensor reporta normal mas boia esta ativa (Caminho D)");
@@ -538,12 +571,16 @@ static void monitoringCycle() {
             blynk.updateAll(ATENCAO, dist, 0, 0, wifiOk, true, false);
             Actuators::setEstado(ATENCAO);
         }
-        return; // Interrompe ciclo para nao evoluir StateMachine até se recuperar
+        return; // Interrompe ciclo; StateMachine nao avanca — sensor nao e confiavel
     }
 
     if (!sensorOkFlg) {
+        // Recuperacao do Caminho D: sensor volta a reportar zona de ATENCAO/RISCO.
+        // Registrar como falha intermitente conforme spec.
         sensorOkFlg = true;
-        Serial.println("sensor recuperado — retomando leituras normais");
+        Serial.println("sensor recuperado — retomando monitoramento (falha intermitente)");
+        sendOrQueue("ℹ️ FALHA INTERMITENTE: Sensor ultrass. recuperou leitura. Monitoramento retomado.");
+        esp_task_wdt_reset();
     }
     sm.addLeitura(dist, millis());
 
@@ -592,10 +629,15 @@ static void monitoringCycle() {
         }
     }
 
-    // Painel (Blynk a cada ciclo; ThingSpeak rate-limitado a 15s)
+    // Painel Blynk: rate-limitado a 1 req/10s (plano gratuito limita ~1 req/s;
+    // atualizacoes imediatas em transicoes de estado acontecem em handleTransicao).
+    // ThingSpeak: rate-limit interno de 15s.
     float proj = (taxa > 0.0f) ? sm.projetarMinutos(dist, cfg.tCrit, taxa) : -1.0f;
-    blynk.updateAll(next, dist, taxa, proj, wifiOk, boiaOkFlg, sensorOkFlg);
-    esp_task_wdt_reset();
+    if (millis() - lastBlynkMs >= 10000UL) {
+        blynk.updateAll(next, dist, taxa, proj, wifiOk, boiaOkFlg, sensorOkFlg);
+        lastBlynkMs = millis();
+        esp_task_wdt_reset();
+    }
     thingspeak.send(dist, next);
 
     Serial.print("dist="); Serial.print(dist, 1);
@@ -639,12 +681,13 @@ void setup() {
     Serial.print("wakeCause="); Serial.println((int)wakeCause);
 
     // Self-test visual: apenas no primeiro boot/power-on (WAKEUP_UNDEFINED).
-    // Wake por IRQ da boia vai direto para confirmacao — sem atraso no caminho critico.
+    // GPIO 12 (LED Amarelo, strapping pin) excluido — pisca espuriamente durante boot.
+    // Testa apenas os pinos de status operacional: verde, vermelho, azul.
     if (wakeCause == ESP_SLEEP_WAKEUP_UNDEFINED) {
-        const uint8_t leds[] = { GPIO_LED_VRD, GPIO_LED_AML, GPIO_LED_VRM, GPIO_LED_AZL };
+        const uint8_t leds[] = { GPIO_LED_VRD, GPIO_LED_VRM, GPIO_LED_AZL };
         for (uint8_t pin : leds) {
             digitalWrite(pin, HIGH);
-            delay(120);
+            delay(150);
             esp_task_wdt_reset();
             digitalWrite(pin, LOW);
         }
@@ -655,11 +698,11 @@ void setup() {
     // N05 — wake por timer: health check
     if (wakeCause == ESP_SLEEP_WAKEUP_TIMER) {
         handleTimerWake();
-        // Se retornou: HEALTH_MONITORAR — WiFi ja gerenciado dentro de handleTimerWake()
+        // Se retornou: HEALTH_MONITORAR ou HEALTH_BOIA_FALHA — WiFi ja gerenciado dentro de handleTimerWake()
         if (wifiOk) drainQueue();
-        if (!confirmarBoiaAtiva()) {
-            // Boia inativa apos health check: usa sleepIntervalSec (curto) para
-            // o primeiro standby; o proximo timer wake usara hcIntervalSec.
+        // Para HEALTH_BOIA_FALHA (boiaOkFlg=false): nao confirmar boia — sabemos que e suspeita.
+        // Para HEALTH_MONITORAR: boia estava ativa no health check, confirmar antes de monitorar.
+        if (boiaOkFlg && !confirmarBoiaAtiva()) {
             SleepManager::enterDeepSleep(cfg.sleepIntervalSec);
         }
         iniciarMonitoramento();
@@ -690,13 +733,17 @@ void loop() {
     tryReconnectWifi();
     if (wifiOk) drainQueue();
 
-    // Health check periodico em background (N07 simplificado: apenas WiFi retry)
+    // Health check periodico em background (N07 simplificado: contador + WiFi retry)
     if (millis() - lastHealthMs >= (unsigned long)cfg.hcIntervalSec * 1000UL) {
         lastHealthMs = millis();
         cfg.healthCount++;
         saveCounters();
         Serial.println("health check em background");
-        if (wifiOk) blynk.updateAll(sm.getState(), -1, 0, 0, true, boiaOkFlg, sensorOkFlg);
+        // Reutiliza o slot do lastBlynkMs para nao adicionar chamada extra ao Blynk
+        if (wifiOk && millis() - lastBlynkMs >= 10000UL) {
+            blynk.updateAll(sm.getState(), -1, 0, 0, true, boiaOkFlg, sensorOkFlg);
+            lastBlynkMs = millis();
+        }
     }
 
     // Ciclo de leitura a cada CYCLE_INTERVAL_MS (N12)
@@ -705,13 +752,37 @@ void loop() {
         monitoringCycle();
     }
 
+    // Caminho D — relatorio periodico de ATENCAO enquanto em modo degradado (spec: "reporta periodicamente")
+    if (!sensorOkFlg && boiaOkFlg && Sensors::boiaAtiva()) {
+        unsigned long cdMs = (unsigned long)cfg.alertCdSec * 1000UL;
+        if (millis() - lastDmodReportMs >= cdMs) {
+            lastDmodReportMs = millis();
+            sendOrQueue("⚠️ [Modo degradado] Boia confirma presenca de agua. Sensor ultrass. sem leitura. Nivel nao quantificavel.");
+            esp_task_wdt_reset();
+            blynk.updateAll(ATENCAO, 0, 0, 0, wifiOk, boiaOkFlg, sensorOkFlg);
+            esp_task_wdt_reset();
+        }
+    }
+
+    // Caminho C — detectar reativacao da boia e informar que ela continua ignorada (por spec)
+    if (!boiaOkFlg) {
+        bool boiaAgora = Sensors::boiaAtiva();
+        if (boiaAgora && !boiaPrevAtiva) {
+            Serial.println("Caminho C: boia reativou — continua ignorada por ser suspeita (sensor e o arbitro)");
+            sendOrQueue("ℹ️ Boia reativou durante monitoramento de falha. Continuando com sensor como arbitro — boia permanece suspeita ate resetar.");
+            esp_task_wdt_reset();
+        }
+        boiaPrevAtiva = boiaAgora;
+    }
+
     // N17 — verificar condicao de saida ao fim de cada ciclo
     bool shouldExit = false;
     if (boiaOkFlg) {
-        // Caminho B ou D: boia comanda a saida
-        if (!Sensors::boiaAtiva()) shouldExit = true;
+        // Caminho B: boia desativa E sensor retorna a zona normal (spec: ambas as condicoes).
+        // Caminho D: sensor e suspeito — sai apenas pela boia, sem exigir estado NORMAL.
+        if (!Sensors::boiaAtiva() && (!sensorOkFlg || sm.getState() == NORMAL)) shouldExit = true;
     } else {
-        // Caminho C (Falha de boia): saida e comandada pelo sensor (NORMAL)
+        // Caminho C: boia e suspeita — saida comandada exclusivamente pelo sensor retornando a NORMAL.
         if (sm.getState() == NORMAL) shouldExit = true;
     }
 
