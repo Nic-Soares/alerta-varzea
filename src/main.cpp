@@ -16,6 +16,9 @@
 #include "power/SleepManager.h"
 #include "power/HealthCheck.h"
 
+// RTC memory: persiste entre ciclos de deep sleep
+RTC_DATA_ATTR static float rtcLastAltura = -1.0f;  // ultima altura enviada aos canais
+
 // --- Globals ---
 static Preferences      prefs;
 static PersistedConfig  cfg;
@@ -37,11 +40,14 @@ static unsigned long lastHealthMs     = 0;
 static unsigned long lastWifiRetry    = 0;
 static unsigned long lastCycleMs      = 0;
 static unsigned long wifiConnectStart = 0;
-static unsigned long lastDmodReportMs = 0;  // Caminho D: cooldown de relatorio periodico
+static bool          dmodReportado    = false; // modo degradado: envia so uma vez por episodio
 static unsigned long lastBlynkDataMs  = 0;
 static float         lastBlynkDistSent = -1.0f;
 static bool          wifiConnecting   = false;
 static bool          boiaPrevAtiva    = false;  // detecta reativacao da boia no Caminho C
+static uint8_t       normalConsec     = 0;       // ciclos consecutivos em NORMAL antes de sair
+static uint8_t       caminhoD_cnt    = 0;        // ciclos de discordancia boia/sensor (Caminho D)
+static float         lastValidDist   = -1.0f;   // ultima leitura valida do sensor (atualizada em monitoringCycle)
 
 // Declaracoes antecipadas (forward declarations)
 static void drainQueue();
@@ -309,6 +315,16 @@ static String msgRetornoNormal(float dist) {
     return buf;
 }
 
+static String msgAtencaoStatus(float dist, float taxa) {
+    char buf[200];
+    float altura = cfg.distMax - dist;
+    const char* tendencia = (taxa > 0.5f) ? "subindo" : (taxa < -0.5f) ? "baixando" : "estavel";
+    snprintf(buf, sizeof(buf),
+        "⚠️ Monitorando: nivel em %.1fcm, tendencia %s (%.1f cm/min). Aguardando normalizacao.",
+        altura, tendencia, taxa);
+    return buf;
+}
+
 static String msgFalhaBoia(float dist) {
     char buf[200];
     float altura = cfg.distMax - dist;
@@ -428,11 +444,22 @@ static void handleTimerWake() {
         delay(200);
         esp_task_wdt_reset();
         // Notifica canais com status OK (spec: Caminho A)
-        blynk.updateData(dist, cfg.distMax, 0.0f, 0.0f);
-        blynk.updateStatus(NORMAL, true, true);
-        esp_task_wdt_reset();
-        thingspeak.send(dist, cfg.distMax);
-        esp_task_wdt_reset();
+        // Dados (V0/ThingSpeak) apenas se altura mudou >= 0.5cm desde o ultimo envio
+        float alturaAtual = constrain(cfg.distMax - dist, 0.0f, cfg.distMax);
+        bool dadosMudou = (rtcLastAltura < 0.0f) || (fabsf(alturaAtual - rtcLastAltura) >= 0.5f);
+        if (dadosMudou) {
+            float deltaLog = (rtcLastAltura < 0.0f) ? alturaAtual : fabsf(alturaAtual - rtcLastAltura);
+            rtcLastAltura = alturaAtual;
+            blynk.updateData(dist, cfg.distMax, 0.0f, 0.0f);
+            esp_task_wdt_reset();
+            blynk.updateStatus(NORMAL, true, true);
+            esp_task_wdt_reset();
+            thingspeak.send(dist, cfg.distMax);
+            esp_task_wdt_reset();
+            Serial.printf("health: dados enviados | altura=%.1fcm (delta=%.1fcm)\n", alturaAtual, deltaLog);
+        } else {
+            Serial.printf("health: sem mudanca | altura=%.1fcm | ultimo=%.1fcm\n", alturaAtual, rtcLastAltura);
+        }
     } else {
         // HEALTH_SENSOR_FALHA: apenas LED Sistema — 3 piscadas longas e visiveis
         // LED Amarelo permanece APAGADO: nao esta em modo ATENCAO de monitoramento
@@ -476,10 +503,13 @@ static void iniciarMonitoramento() {
     lastAlertMs      = millis();
     lastHealthMs     = millis();
     lastCycleMs      = 0;
-    lastDmodReportMs = 0;
+    dmodReportado    = false;
     lastBlynkDataMs  = millis();  // forca gap antes do primeiro update periodico
     lastBlynkDistSent = -1.0f;
+    rtcLastAltura    = -1.0f;    // forca envio na primeira transicao
     boiaPrevAtiva    = Sensors::boiaAtiva();
+    normalConsec     = 0;
+    caminhoD_cnt     = 0;
 
     Serial.print("monitoramento ativo | wifi=");
     Serial.println(wifiOk ? "sim" : "nao (modo local)");
@@ -520,8 +550,7 @@ static void handleTransicao(SystemState prev, SystemState next, float dist, floa
 
     // Mensagens de retorno (desescalada)
     if (next == NORMAL && prev != STANDBY) {
-        sendOrQueue(msgRetornoNormal(dist));
-        esp_task_wdt_reset();
+        // Sem Telegram aqui: msgEncerrado em encerrarMonitoramento() ja comunica o retorno ao normal.
         lastAlertMs = 0;
         blynk.updateData(dist, cfg.distMax, taxa, proj);
         blynk.updateStatus(NORMAL, boiaOkFlg, sensorOkFlg);
@@ -540,11 +569,15 @@ static void handleTransicao(SystemState prev, SystemState next, float dist, floa
         return;
     }
 
-    // Escalada — ignora cooldown
+    // Escalada de STANDBY: sempre imediato. De NORMAL: respeita cooldown (evita spam em oscilacao de borda).
     if (next == ATENCAO) {
-        sendOrQueue(msgAtencaoEntrada(dist, taxa, sm.getJCount()));
-        esp_task_wdt_reset();
-        lastAlertMs = millis();
+        unsigned long cdMs = (unsigned long)cfg.alertCdSec * 1000UL;
+        bool dentroCD = (lastAlertMs > 0 && millis() - lastAlertMs < cdMs);
+        if (prev == STANDBY || !dentroCD) {
+            sendOrQueue(msgAtencaoEntrada(dist, taxa, sm.getJCount()));
+            esp_task_wdt_reset();
+            lastAlertMs = millis();
+        }
         blynk.updateData(dist, cfg.distMax, taxa, proj);
         blynk.updateStatus(ATENCAO, boiaOkFlg, sensorOkFlg);
         esp_task_wdt_reset();
@@ -587,34 +620,41 @@ static void monitoringCycle() {
     }
 
     // Caminho D: detectado apenas na entrada do monitoramento (estado STANDBY, antes da primeira escalada).
-    // Boia ativa mas sensor reporta zona normal — sensor nao corresponde ao nível da boia.
-    // Guardado por sm.getState()==STANDBY para nao disparar em falsos positivos durante Caminho B.
-    if (boiaOkFlg && Sensors::boiaAtiva() && dist >= cfg.tWarn && sm.getState() == STANDBY) {
-        if (sensorOkFlg) {
-            sensorOkFlg = false;
-            float alturaEstimada = cfg.distMax - cfg.tWarn;
-            Serial.println("FALHA SENSOR: sensor reporta normal mas boia esta ativa (Caminho D)");
-            sendOrQueue(msgFalhaSensorCaminhoD(alturaEstimada));
-            esp_task_wdt_reset();
-            blynk.updateData(cfg.tWarn, cfg.distMax, 0, 0);
-            blynk.updateStatus(ATENCAO, true, false);
-            Actuators::setEstado(ATENCAO);
+    // Boia ativa mas sensor reporta zona normal — sensor nao corresponde ao nivel da boia.
+    // Exige sensorFalhaMax ciclos consecutivos de discordancia antes de declarar falha.
+    {
+        if (boiaOkFlg && Sensors::boiaAtiva() && dist >= cfg.tWarn && sm.getState() == STANDBY) {
+            caminhoD_cnt++;
+            Serial.printf("Caminho D: discordancia %u/%u\n", caminhoD_cnt, cfg.sensorFalhaMax);
+            if (caminhoD_cnt >= cfg.sensorFalhaMax && sensorOkFlg) {
+                sensorOkFlg = false;
+                caminhoD_cnt = 0;
+                float alturaEstimada = cfg.distMax - cfg.tWarn;
+                Serial.println("FALHA SENSOR: sensor reporta normal mas boia esta ativa (Caminho D)");
+                sendOrQueue(msgFalhaSensorCaminhoD(alturaEstimada));
+                esp_task_wdt_reset();
+                blynk.updateData(cfg.tWarn, cfg.distMax, 0, 0);
+                blynk.updateStatus(ATENCAO, true, false);
+                Actuators::setEstado(ATENCAO);
+            }
+            return;
         }
-        return; // Interrompe ciclo; StateMachine nao avanca — sensor nao e confiavel
+        caminhoD_cnt = 0;  // sensor confirmou — reseta contador
     }
 
     if (!sensorOkFlg) {
         // Recuperacao do Caminho D: sensor volta a reportar zona de ATENCAO/RISCO.
-        // Registrar como falha intermitente conforme spec.
-        sensorOkFlg = true;
+        sensorOkFlg    = true;
+        dmodReportado  = false;
         Serial.println("sensor recuperado — retomando monitoramento (falha intermitente)");
         sendOrQueue("ℹ️ FALHA INTERMITENTE: Sensor ultrass. recuperou leitura. Monitoramento retomado.");
         esp_task_wdt_reset();
     }
+    lastValidDist = dist;
     sm.addLeitura(dist, millis());
 
     SystemState prev = sm.getState();
-    SystemState next = sm.update(dist);
+    SystemState next = sm.update(dist, Sensors::boiaAtiva());
     float taxa = sm.calcularTaxa();
 
     handleTransicao(prev, next, dist, taxa);
@@ -626,8 +666,6 @@ static void monitoringCycle() {
         sendOrQueue(msgNivelBaixando(dist, taxa));
         lastAlertMs = millis();
     }
-    // Reset da flag quando taxa volta a subir
-    if (taxa >= 0.0f && sm.nivelBaixandoReportado) sm.nivelBaixandoReportado = false;
     sm.taxaAnterior = taxa;
 
     // Estabilizacao (flags reseta em transicao de estado pelo StateMachine)
@@ -649,11 +687,11 @@ static void monitoringCycle() {
         }
     }
 
-    // Cooldown periodico em ATENCAO
-    if (next == ATENCAO && prev == ATENCAO) {
+    // Cooldown periodico em ATENCAO — suprime se ja reportou estabilizacao
+    if (next == ATENCAO && prev == ATENCAO && !sm.estabilizacaoReportada) {
         unsigned long cdMs = (unsigned long)cfg.alertCdSec * 1000UL;
         if (millis() - lastAlertMs >= cdMs) {
-            sendOrQueue(msgAtencaoEntrada(dist, taxa, sm.getJCount()));
+            sendOrQueue(msgAtencaoStatus(dist, taxa));
             lastAlertMs = millis();
         }
     }
@@ -664,8 +702,8 @@ static void monitoringCycle() {
     {
         unsigned long intervalo = (next == RISCO)   ? 20000UL :
                                   (next == ATENCAO)  ? 30000UL : 60000UL;
-        float delta = (next == RISCO)   ? 0.3f :
-                      (next == ATENCAO) ? 0.5f : 1.0f;
+        float delta = (next == RISCO)   ? 1.0f :
+                      (next == ATENCAO) ? 1.5f : 2.0f;
 
         float alturaAtual = constrain(cfg.distMax - dist, 0.0f, cfg.distMax);
         bool porTempo = (millis() - lastBlynkDataMs >= intervalo);
@@ -790,16 +828,33 @@ void loop() {
         monitoringCycle();
     }
 
-    // Caminho D — relatorio periodico de ATENCAO enquanto em modo degradado (spec: "reporta periodicamente")
-    if (!sensorOkFlg && boiaOkFlg && Sensors::boiaAtiva()) {
-        unsigned long cdMs = (unsigned long)cfg.alertCdSec * 1000UL;
-        if (millis() - lastDmodReportMs >= cdMs) {
-            lastDmodReportMs = millis();
-            sendOrQueue("⚠️ [Modo degradado] Boia confirma presenca de agua. Sensor ultrass. sem leitura. Nivel nao quantificavel.");
+    // Caminho D — relatorio unico ao entrar em modo degradado; nao repete enquanto nada muda
+    if (!sensorOkFlg && boiaOkFlg && Sensors::boiaAtiva() && !dmodReportado) {
+        dmodReportado = true;
+        sendOrQueue("⚠️ [Modo degradado] Boia confirma presenca de agua. Sensor ultrass. sem leitura. Nivel nao quantificavel.");
+        esp_task_wdt_reset();
+        blynk.updateStatus(ATENCAO, boiaOkFlg, sensorOkFlg);
+        esp_task_wdt_reset();
+    }
+
+    // Transicao B→C: boia desativou durante monitoramento ativo com sensor claramente em zona de perigo.
+    // Se dist estiver na zona de transicao (>= tWarn - hyst), a boia desativando e esperado (agua recuando)
+    // e o StateMachine ja usa isso como parametro para permitir NORMAL. Nao e falha tecnica.
+    if (boiaOkFlg) {
+        bool boiaAgora = Sensors::boiaAtiva();
+        SystemState estadoAtual = sm.getState();
+        bool emZonaDePerigo = (estadoAtual == RISCO) ||
+                              (estadoAtual == ATENCAO && lastValidDist >= 0.0f &&
+                               lastValidDist < cfg.tWarn - cfg.hyst);
+        if (boiaPrevAtiva && !boiaAgora && emZonaDePerigo) {
+            boiaOkFlg = false;
+            Serial.println("FALHA BOIA: boia desativou com sensor claramente em alerta — transicao Caminho B->C");
+            sendOrQueue(msgFalhaBoia(lastValidDist < 0 ? cfg.tWarn : lastValidDist));
             esp_task_wdt_reset();
-            blynk.updateStatus(ATENCAO, boiaOkFlg, sensorOkFlg);
+            blynk.updateStatus(estadoAtual, false, sensorOkFlg);
             esp_task_wdt_reset();
         }
+        boiaPrevAtiva = boiaAgora;
     }
 
     // Caminho C — detectar reativacao da boia e informar que ela continua ignorada (por spec)
@@ -816,9 +871,15 @@ void loop() {
     // N17 — verificar condicao de saida ao fim de cada ciclo
     bool shouldExit = false;
     if (boiaOkFlg) {
-        // Caminho B: boia desativa E sensor retorna a zona normal (spec: ambas as condicoes).
+        // Caminho B: boia desativa E sensor retorna a zona normal por 3 ciclos consecutivos.
         // Caminho D: sensor e suspeito — sai apenas pela boia, sem exigir estado NORMAL.
-        if (!Sensors::boiaAtiva() && (!sensorOkFlg || sm.getState() == NORMAL)) shouldExit = true;
+        bool normalEstavel = (!sensorOkFlg || sm.getState() == NORMAL);
+        if (!Sensors::boiaAtiva() && normalEstavel) {
+            normalConsec++;
+        } else {
+            normalConsec = 0;
+        }
+        if (normalConsec >= 3) shouldExit = true;
     } else {
         // Caminho C: boia e suspeita — saida comandada exclusivamente pelo sensor retornando a NORMAL.
         if (sm.getState() == NORMAL) shouldExit = true;

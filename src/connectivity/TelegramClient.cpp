@@ -18,14 +18,12 @@ bool TelegramClient::hasCredentials() const {
 bool TelegramClient::sendMessage(const String& text) {
     if (!hasCredentials() || WiFi.status() != WL_CONNECTED) return false;
 
-    esp_task_wdt_reset();
-
     WiFiClientSecure client;
     client.setInsecure();
-    client.setTimeout(4); // 4 seconds timeout for socket
+    client.setTimeout(2);
 
     HTTPClient http;
-    http.setTimeout(4000); // 4000 milliseconds timeout for HTTP
+    http.setTimeout(2000);
     String url = String("https://api.telegram.org/bot") + _token + "/sendMessage";
     if (!http.begin(client, url)) return false;
 
@@ -36,6 +34,7 @@ bool TelegramClient::sendMessage(const String& text) {
     escaped.replace("\"", "\\\"");
     String body = String("{\"chat_id\":\"") + _chatId + "\",\"text\":\"" + escaped + "\"}";
 
+    esp_task_wdt_reset();
     int code = http.POST(body);
     http.end();
 

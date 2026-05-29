@@ -7,7 +7,7 @@ void StateMachine::configure(float tWarn, float tCrit, float hyst) {
     _hyst  = hyst;
 }
 
-SystemState StateMachine::update(float dist_cm) {
+SystemState StateMachine::update(float dist_cm, bool boiaAtiva) {
     SystemState next = _state;
 
     switch (_state) {
@@ -19,12 +19,17 @@ SystemState StateMachine::update(float dist_cm) {
             break;
 
         case ATENCAO:
-            if      (dist_cm < _tCrit)              next = RISCO;
-            else if (dist_cm > _tWarn + _hyst)      next = NORMAL;
+            if (dist_cm < _tCrit) {
+                next = RISCO;
+            } else if (dist_cm >= _tWarn + _hyst) {
+                next = NORMAL;  // sensor sozinho confirma retorno
+            } else if (!boiaAtiva && dist_cm >= _tWarn - _hyst) {
+                next = NORMAL;  // boia + sensor confirmam agua recuando na zona de transicao
+            }
             break;
 
         case RISCO:
-            if (dist_cm > _tCrit + _hyst)           next = ATENCAO;
+            if (dist_cm > _tCrit + _hyst) next = ATENCAO;
             break;
     }
 

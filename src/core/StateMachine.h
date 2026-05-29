@@ -4,7 +4,7 @@
 class StateMachine {
 public:
     void        configure(float tWarn, float tCrit, float hyst);
-    SystemState update(float dist_cm);
+    SystemState update(float dist_cm, bool boiaAtiva = true);
     SystemState getState() const { return _state; }
     uint8_t     getJCount() const { return _jCount; }
 
@@ -27,7 +27,7 @@ private:
     float       _hyst   = DEFAULT_HYST;
 
     SlideEntry _janela[JANELA_LEITURAS]{};
-    uint8_t    _jIdx   = 0;
-    uint8_t    _jCount = 0;
+    uint8_t    _jIdx           = 0;
+    uint8_t    _jCount         = 0;
     int        _ciclosEstaveis = 0;
 };

@@ -15,7 +15,7 @@ bool ThingSpeakClient::hasCredentials() const { return _apiKey[0] != '\0'; }
 
 bool ThingSpeakClient::send(float dist_cm, float distMax) {
     if (!hasCredentials() || WiFi.status() != WL_CONNECTED) return false;
-    if (millis() - _lastSendMs < RATE_LIMIT_MS) return false;
+    if (_lastSendMs > 0 && millis() - _lastSendMs < RATE_LIMIT_MS) return false;
 
     esp_task_wdt_reset();
 
@@ -26,10 +26,11 @@ bool ThingSpeakClient::send(float dist_cm, float distMax) {
 
     WiFiClientSecure client;
     client.setInsecure();
-    client.setTimeout(4);
+    client.setTimeout(2);
     HTTPClient http;
-    http.setTimeout(4000);
+    http.setTimeout(2000);
     if (!http.begin(client, url)) return false;
+    esp_task_wdt_reset();
     int code = http.GET();
     http.end();
 

@@ -64,10 +64,11 @@ bool BlynkClient::updateData(float dist_cm, float distMax, float taxa, float pro
 
     WiFiClientSecure client;
     client.setInsecure();
-    client.setTimeout(4);
+    client.setTimeout(2);
     HTTPClient http;
-    http.setTimeout(4000);
+    http.setTimeout(2000);
     if (!http.begin(client, url)) return false;
+    esp_task_wdt_reset();
     int code = http.GET();
     http.end();
     Serial.print("Blynk data HTTP="); Serial.println(code);
@@ -93,10 +94,11 @@ bool BlynkClient::updateStatus(SystemState state, bool boiaOk, bool sensorOk) {
 
     WiFiClientSecure client;
     client.setInsecure();
-    client.setTimeout(4);
+    client.setTimeout(2);
     HTTPClient http;
-    http.setTimeout(4000);
+    http.setTimeout(2000);
     if (!http.begin(client, url)) return false;
+    esp_task_wdt_reset();
     int code = http.GET();
     http.end();
     Serial.print("Blynk status HTTP="); Serial.println(code);
