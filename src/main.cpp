@@ -48,6 +48,7 @@ static bool          boiaPrevAtiva    = false;  // detecta reativacao da boia no
 static uint8_t       normalConsec     = 0;       // ciclos consecutivos em NORMAL antes de sair
 static uint8_t       caminhoD_cnt    = 0;        // ciclos de discordancia boia/sensor (Caminho D)
 static float         lastValidDist   = -1.0f;   // ultima leitura valida do sensor (atualizada em monitoringCycle)
+static uint8_t       boiaFalhaCnt    = 0;        // ciclos consecutivos confirmando falha de boia (B->C)
 
 // Declaracoes antecipadas (forward declarations)
 static void drainQueue();
@@ -73,6 +74,7 @@ static void loadConfig() {
         prefs.putULong("HC_INTERVAL", cfg.hcIntervalSec);
         prefs.putULong("ALERT_CD",    cfg.alertCdSec);
         prefs.putUChar("FALHA_MAX",   cfg.sensorFalhaMax);
+        prefs.putUChar("BOIA_MAX",    cfg.boiaFalhaMax);
         prefs.putUChar("LEIT_CICLO",  cfg.leiturasCiclo);
         prefs.putUChar("LEIT_MIN",    cfg.leiturasMin);
         prefs.putULong("SLEEP_INT",   cfg.sleepIntervalSec);
@@ -97,6 +99,7 @@ static void loadConfig() {
     cfg.hcIntervalSec    = prefs.getULong ("HC_INTERVAL", cfg.hcIntervalSec);
     cfg.alertCdSec       = prefs.getULong ("ALERT_CD",    cfg.alertCdSec);
     cfg.sensorFalhaMax   = prefs.getUChar ("FALHA_MAX",   cfg.sensorFalhaMax);
+    cfg.boiaFalhaMax     = prefs.getUChar ("BOIA_MAX",    cfg.boiaFalhaMax);
     cfg.leiturasCiclo    = prefs.getUChar ("LEIT_CICLO",  cfg.leiturasCiclo);
     cfg.leiturasMin      = prefs.getUChar ("LEIT_MIN",    cfg.leiturasMin);
     cfg.sleepIntervalSec = prefs.getULong ("SLEEP_INT",   cfg.sleepIntervalSec);
@@ -510,6 +513,7 @@ static void iniciarMonitoramento() {
     boiaPrevAtiva    = Sensors::boiaAtiva();
     normalConsec     = 0;
     caminhoD_cnt     = 0;
+    boiaFalhaCnt     = 0;
 
     Serial.print("monitoramento ativo | wifi=");
     Serial.println(wifiOk ? "sim" : "nao (modo local)");
@@ -838,21 +842,28 @@ void loop() {
     }
 
     // Transicao B→C: boia desativou durante monitoramento ativo com sensor claramente em zona de perigo.
-    // Se dist estiver na zona de transicao (>= tWarn - hyst), a boia desativando e esperado (agua recuando)
-    // e o StateMachine ja usa isso como parametro para permitir NORMAL. Nao e falha tecnica.
+    // Exige sensorFalhaMax ciclos consecutivos confirmando a condicao para evitar falsos positivos de borda.
+    // Se dist estiver na zona de transicao (>= tWarn - hyst), nao e falha — StateMachine ja trata isso.
     if (boiaOkFlg) {
         bool boiaAgora = Sensors::boiaAtiva();
         SystemState estadoAtual = sm.getState();
         bool emZonaDePerigo = (estadoAtual == RISCO) ||
                               (estadoAtual == ATENCAO && lastValidDist >= 0.0f &&
                                lastValidDist < cfg.tWarn - cfg.hyst);
-        if (boiaPrevAtiva && !boiaAgora && emZonaDePerigo) {
-            boiaOkFlg = false;
-            Serial.println("FALHA BOIA: boia desativou com sensor claramente em alerta — transicao Caminho B->C");
-            sendOrQueue(msgFalhaBoia(lastValidDist < 0 ? cfg.tWarn : lastValidDist));
-            esp_task_wdt_reset();
-            blynk.updateStatus(estadoAtual, false, sensorOkFlg);
-            esp_task_wdt_reset();
+        if (!boiaAgora && emZonaDePerigo) {
+            boiaFalhaCnt++;
+            Serial.printf("boia ausente em zona de perigo %u/%u\n", boiaFalhaCnt, cfg.boiaFalhaMax);
+            if (boiaFalhaCnt >= cfg.boiaFalhaMax) {
+                boiaOkFlg    = false;
+                boiaFalhaCnt = 0;
+                Serial.println("FALHA BOIA: boia desativou com sensor claramente em alerta — transicao Caminho B->C");
+                sendOrQueue(msgFalhaBoia(lastValidDist < 0 ? cfg.tWarn : lastValidDist));
+                esp_task_wdt_reset();
+                blynk.updateStatus(estadoAtual, false, sensorOkFlg);
+                esp_task_wdt_reset();
+            }
+        } else {
+            boiaFalhaCnt = 0;  // boia ativa ou saiu da zona de perigo — reseta
         }
         boiaPrevAtiva = boiaAgora;
     }

@@ -13,7 +13,7 @@ static constexpr uint8_t GPIO_LED_AZL = 26;
 // --- Sistema ---
 static constexpr uint32_t SERIAL_BAUD     = 115200;
 static constexpr char     PREFS_NS[]      = "flood-cfg";
-static constexpr uint8_t  PREFS_SCHEMA    = 11;  // bump para ajustar HYST=0.5, CYCLE_INTERVAL=5s
+static constexpr uint8_t  PREFS_SCHEMA    = 15;  // T_WARN=17.0, HYST=0.5, BOIA_MAX=6
 static constexpr size_t   ALERT_QUEUE_MAX = 20;
 
 // --- Sensor ultrass onico ---
@@ -28,14 +28,15 @@ static constexpr float   TAXA_ESTAVEL     = 0.5f;   // cm/min — abaixo disso =
 static constexpr uint8_t LEITURAS_ESTAVEL = 5;      // ciclos consecutivos estaveis
 
 // --- Defaults NVS ---
-static constexpr float    DEFAULT_T_WARN           = 17.0f;  // calibrado: sensor le ~16.7cm em normal, boia ativa em ~15.74cm
+static constexpr float    DEFAULT_T_WARN           = 17.0f;  // boia ativa em ~16cm; T_WARN 1cm acima da boia
 static constexpr float    DEFAULT_T_CRIT           = 11.0f;  // ~14cm de agua na maquete (distMax=25)
-static constexpr float    DEFAULT_HYST             = 0.5f;   // retorno a NORMAL exige >17.5cm
+static constexpr float    DEFAULT_HYST             = 0.5f;   // saida boia+sensor >= 16.5cm; sensor sozinho >= 17.5cm
 static constexpr float    DEFAULT_DIST_MAX         = 25.0f;
 static constexpr uint32_t DEFAULT_DEBOUNCE_MS      = 200;
 static constexpr uint32_t DEFAULT_HC_INTERVAL_S    = 60;    // 1 minuto entre health checks
 static constexpr uint32_t DEFAULT_ALERT_CD_S       = 60;
 static constexpr uint8_t  DEFAULT_SENSOR_FALHA_MAX = 3;
+static constexpr uint8_t  DEFAULT_BOIA_FALHA_MAX   = 6;  // ciclos consecutivos para declarar falha de boia (~30s com 5s/ciclo)
 static constexpr uint8_t  DEFAULT_LEITURAS_CICLO   = 5;
 static constexpr uint8_t  DEFAULT_LEITURAS_MIN     = 3;
 static constexpr uint32_t DEFAULT_SLEEP_INTERVAL_S = 30;
@@ -53,6 +54,7 @@ struct PersistedConfig {
     uint32_t hcIntervalSec    = DEFAULT_HC_INTERVAL_S;
     uint32_t alertCdSec       = DEFAULT_ALERT_CD_S;
     uint8_t  sensorFalhaMax   = DEFAULT_SENSOR_FALHA_MAX;
+    uint8_t  boiaFalhaMax     = DEFAULT_BOIA_FALHA_MAX;
     uint8_t  leiturasCiclo    = DEFAULT_LEITURAS_CICLO;
     uint8_t  leiturasMin      = DEFAULT_LEITURAS_MIN;
     uint32_t sleepIntervalSec = DEFAULT_SLEEP_INTERVAL_S;
