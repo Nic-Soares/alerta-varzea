@@ -533,9 +533,11 @@ static void encerrarMonitoramento(float lastDist) {
     }
     esp_task_wdt_reset();
     blynk.updateData(lastDist < 0 ? 0 : lastDist, cfg.distMax, 0, 0);
+    esp_task_wdt_reset();
     blynk.updateStatus(STANDBY, boiaOkFlg, sensorOkFlg);
     esp_task_wdt_reset();
     thingspeak.send(lastDist < 0 ? 0 : lastDist, cfg.distMax);
+    esp_task_wdt_reset();
     // Usa sleepIntervalSec para retornar ao standby rapidamente apos o evento.
     // O ext0 da boia acorda imediatamente se o nivel subir de novo.
     SleepManager::enterDeepSleep(cfg.sleepIntervalSec);  // never returns
@@ -557,9 +559,11 @@ static void handleTransicao(SystemState prev, SystemState next, float dist, floa
         // Sem Telegram aqui: msgEncerrado em encerrarMonitoramento() ja comunica o retorno ao normal.
         lastAlertMs = 0;
         blynk.updateData(dist, cfg.distMax, taxa, proj);
+        esp_task_wdt_reset();
         blynk.updateStatus(NORMAL, boiaOkFlg, sensorOkFlg);
         esp_task_wdt_reset();
         thingspeak.send(dist, cfg.distMax);
+        esp_task_wdt_reset();
         return;
     }
     if (next == ATENCAO && prev == RISCO) {
@@ -567,9 +571,11 @@ static void handleTransicao(SystemState prev, SystemState next, float dist, floa
         esp_task_wdt_reset();
         lastAlertMs = millis();
         blynk.updateData(dist, cfg.distMax, taxa, proj);
+        esp_task_wdt_reset();
         blynk.updateStatus(ATENCAO, boiaOkFlg, sensorOkFlg);
         esp_task_wdt_reset();
         thingspeak.send(dist, cfg.distMax);
+        esp_task_wdt_reset();
         return;
     }
 
@@ -583,9 +589,11 @@ static void handleTransicao(SystemState prev, SystemState next, float dist, floa
             lastAlertMs = millis();
         }
         blynk.updateData(dist, cfg.distMax, taxa, proj);
+        esp_task_wdt_reset();
         blynk.updateStatus(ATENCAO, boiaOkFlg, sensorOkFlg);
         esp_task_wdt_reset();
         thingspeak.send(dist, cfg.distMax);
+        esp_task_wdt_reset();
         return;
     }
     if (next == RISCO) {
@@ -593,9 +601,11 @@ static void handleTransicao(SystemState prev, SystemState next, float dist, floa
         esp_task_wdt_reset();
         lastAlertMs = millis();
         blynk.updateData(dist, cfg.distMax, taxa, proj);
+        esp_task_wdt_reset();
         blynk.updateStatus(RISCO, boiaOkFlg, sensorOkFlg);
         esp_task_wdt_reset();
         thingspeak.send(dist, cfg.distMax);
+        esp_task_wdt_reset();
         return;
     }
 }
@@ -627,10 +637,15 @@ static void monitoringCycle() {
     // Boia ativa mas sensor reporta zona normal — sensor nao corresponde ao nivel da boia.
     // Exige sensorFalhaMax ciclos consecutivos de discordancia antes de declarar falha.
     {
-        if (boiaOkFlg && Sensors::boiaAtiva() && dist >= cfg.tWarn && sm.getState() == STANDBY) {
+        bool discordancia = boiaOkFlg && Sensors::boiaAtiva() && dist >= cfg.tWarn && sm.getState() == STANDBY;
+        if (discordancia) {
+            if (!sensorOkFlg) {
+                // Falha ja declarada e sensor continua em zona normal: aguarda recuperacao pela boia.
+                return;
+            }
             caminhoD_cnt++;
             Serial.printf("Caminho D: discordancia %u/%u\n", caminhoD_cnt, cfg.sensorFalhaMax);
-            if (caminhoD_cnt >= cfg.sensorFalhaMax && sensorOkFlg) {
+            if (caminhoD_cnt >= cfg.sensorFalhaMax) {
                 sensorOkFlg = false;
                 caminhoD_cnt = 0;
                 float alturaEstimada = cfg.distMax - cfg.tWarn;
@@ -751,6 +766,7 @@ void setup() {
     blynk.configure(cfg.blynkToken);
     thingspeak.configure(cfg.tsApiKey, cfg.tsChannel);
 
+    esp_task_wdt_init(30, true);  // 30s: SSL handshake + HTTPS pode levar 3-8s
     esp_task_wdt_add(NULL);
     attachInterrupt(digitalPinToInterrupt(GPIO_BOIA), onBoiaISR, CHANGE);
 
